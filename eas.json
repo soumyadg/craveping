@@ -1,0 +1,49 @@
+{
+    "build": {
+        "development": {
+            "android": {
+                "buildType": "apk"
+            },
+            "developmentClient": true,
+            "distribution": "internal",
+            "environment": "development",
+            "ios": {
+                "simulator": false
+            }
+        },
+        "preview": {
+            "android": {
+                "buildType": "apk"
+            },
+            "distribution": "internal",
+            "environment": "preview",
+            "ios": {
+                "simulator": false
+            }
+        },
+        "preview-simulator": {
+            "extends": "preview",
+            "ios": {
+                "simulator": true,
+                "withoutCredentials": true
+            }
+        },
+        "production": {
+            "android": {
+                "buildType": "app-bundle"
+            },
+            "autoIncrement": true,
+            "environment": "production",
+            "ios": {
+                "simulator": false
+            }
+        }
+    },
+    "cli": {
+        "appVersionSource": "remote",
+        "version": ">= 16.0.0"
+    },
+    "submit": {
+        "production": {}
+    }
+}

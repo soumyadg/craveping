@@ -54,7 +54,13 @@
         }
       ],
       "expo-web-browser",
-      "expo-apple-authentication"
-    ]
+      "expo-apple-authentication",
+      "expo-dev-client"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "691cd428-578b-42c6-91fc-4599764c4ca6"
+      }
+    }
   }
 }
