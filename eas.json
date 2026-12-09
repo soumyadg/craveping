@@ -1,49 +1,61 @@
 {
-    "build": {
-        "development": {
-            "android": {
-                "buildType": "apk"
-            },
-            "developmentClient": true,
-            "distribution": "internal",
-            "environment": "development",
-            "ios": {
-                "simulator": false
-            }
-        },
-        "preview": {
-            "android": {
-                "buildType": "apk"
-            },
-            "distribution": "internal",
-            "environment": "preview",
-            "ios": {
-                "simulator": false
-            }
-        },
-        "preview-simulator": {
-            "extends": "preview",
-            "ios": {
-                "simulator": true,
-                "withoutCredentials": true
-            }
-        },
-        "production": {
-            "android": {
-                "buildType": "app-bundle"
-            },
-            "autoIncrement": true,
-            "environment": "production",
-            "ios": {
-                "simulator": false
-            }
-        }
+  "build": {
+    "development": {
+      "android": {
+        "buildType": "apk"
+      },
+      "developmentClient": true,
+      "distribution": "internal",
+      "environment": "development",
+      "ios": {
+        "simulator": false
+      },
+      "env": {
+        "EXPO_PUBLIC_SUPABASE_URL": "https://bnqusyqyiwycpgflifwx.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_YeWufnkUJcK7KDneGTndyw_8nFwIB_b",
+        "EXPO_PUBLIC_CRAVEPING_PHOTO_PROXY_URL": "https://bnqusyqyiwycpgflifwx.supabase.co/functions/v1/photo-proxy",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "701741965620-sdth1h2oehr0n8s2fqpm6cacmqtmot2g.apps.googleusercontent.com"
+      }
     },
-    "cli": {
-        "appVersionSource": "remote",
-        "version": ">= 16.0.0"
+    "preview": {
+      "android": {
+        "buildType": "apk"
+      },
+      "distribution": "internal",
+      "environment": "preview",
+      "ios": {
+        "simulator": false
+      },
+      "env": {
+        "EXPO_PUBLIC_SUPABASE_URL": "https://bnqusyqyiwycpgflifwx.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_YeWufnkUJcK7KDneGTndyw_8nFwIB_b",
+        "EXPO_PUBLIC_CRAVEPING_PHOTO_PROXY_URL": "https://bnqusyqyiwycpgflifwx.supabase.co/functions/v1/photo-proxy",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "701741965620-sdth1h2oehr0n8s2fqpm6cacmqtmot2g.apps.googleusercontent.com"
+      }
     },
-    "submit": {
-        "production": {}
+    "preview-simulator": {
+      "extends": "preview",
+      "ios": {
+        "simulator": true,
+        "withoutCredentials": true
+      }
+    },
+    "production": {
+      "android": {
+        "buildType": "app-bundle"
+      },
+      "autoIncrement": true,
+      "environment": "production",
+      "ios": {
+        "simulator": false
+      }
     }
+  },
+  "cli": {
+    "appVersionSource": "remote",
+    "version": ">= 16.0.0"
+  },
+  "submit": {
+    "production": {}
+  }
 }
