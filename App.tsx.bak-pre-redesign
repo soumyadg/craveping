@@ -1,0 +1,560 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  FlatList, Linking, Platform, Pressable, SafeAreaView, StyleSheet, Text, TextInput, View,
+} from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Location from 'expo-location';
+import * as Notifications from 'expo-notifications';
+import * as TaskManager from 'expo-task-manager';
+import * as AppleAuthentication from 'expo-apple-authentication';
+import * as AuthSession from 'expo-auth-session';
+import * as WebBrowser from 'expo-web-browser';
+import placesData from './data/places.json';
+import { PlacePhoto, PhotoAttributionFooter } from './components/PlacePhoto';
+
+type Place = {
+  id: number; name: string; lat: number; lng: number; reel: string | null;
+  area: string | null; address: string | null; type: string | null;
+  cuisines: string[]; creatorsChoice: boolean; excluded: boolean;
+  googlePlaceId: string | null;
+};
+// Auth: Apple (native, iOS) or Google (OAuth via AuthSession). No fake
+// login: Google needs OAuth client IDs in env (see README) and Apple needs
+// the Sign in with Apple capability on the bundle ID; until configured the
+// buttons report setup pending. 'dev' is a clearly-labelled local testing
+// bypass, never real verification. Tokens are not persisted; before launch
+// verify Apple/Google identity tokens on a backend.
+type Auth = {
+  provider: 'apple' | 'google' | 'dev';
+  userId: string; name: string | null; email: string | null;
+} | null;
+
+const GOOGLE_CLIENT_ID = Platform.select({
+  ios: process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID,
+  android: process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID,
+  default: process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
+}) ?? '';
+
+WebBrowser.maybeCompleteAuthSession();
+
+const PLACES = (placesData as Place[]).filter((p) => !p.excluded);
+const GEOFENCE_TASK = 'craveping-geofence';
+const AUTH_KEY = 'craveping.auth.v2';
+const PINS_KEY = 'craveping.pins.v1';
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldPlaySound: false, shouldSetBadge: false, shouldShowBanner: true, shouldShowList: true,
+  }),
+});
+
+// Background geofence task: fires on entering a 1km circle around a My Pins place,
+// even when app is closed (needs a development/store build + "Always" location).
+TaskManager.defineTask(GEOFENCE_TASK, async ({ data, error }: any) => {
+  if (error || !data) return;
+  const { eventType, region } = data;
+  if (eventType !== Location.GeofencingEventType.Enter) return;
+  const place = PLACES.find((p) => String(p.id) === String(region?.identifier));
+  if (!place) return;
+  await Notifications.scheduleNotificationAsync({
+    content: {
+      title: 'CravePing',
+      body: `${place.name} is nearby — you're passing it soon.${place.reel ? ' Tap to watch the reel.' : ''}`,
+      data: { reel: place.reel, placeId: place.id },
+    },
+    trigger: null,
+  });
+});
+
+const norm = (s: string) =>
+  s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const distKm = (aLat: number, aLng: number, bLat: number, bLng: number) => {
+  const x = ((bLat - aLat) * Math.PI) / 180;
+  const y = ((bLng - aLng) * Math.PI) / 180;
+  const h = Math.sin(x / 2) ** 2 +
+    Math.cos((aLat * Math.PI) / 180) * Math.cos((bLat * Math.PI) / 180) * Math.sin(y / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+};
+const reelId = (url: string) =>
+  url.match(/instagram\.com\/(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/)?.[1] ?? null;
+
+export default function App() {
+  const [tab, setTab] = useState<'explore' | 'mypins'>('explore');
+  const [query, setQuery] = useState('');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [cuisine, setCuisine] = useState<string | null>(null);
+  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [alertsOn, setAlertsOn] = useState(false);
+  const [status, setStatus] = useState('');
+  const [auth, setAuth] = useState<Auth>(null);
+  const [appleAvailable, setAppleAvailable] = useState(false);
+  const googleDiscovery = AuthSession.useAutoDiscovery('https://accounts.google.com');
+  const [googleRequest, googleResponse, promptGoogle] = AuthSession.useAuthRequest(
+    {
+      // Placeholder only so the hook can load; prompt is never called
+      // without a real client ID (see signInGoogle).
+      clientId: GOOGLE_CLIENT_ID || 'setup-pending',
+      scopes: ['openid', 'profile', 'email'],
+      redirectUri: AuthSession.makeRedirectUri({ scheme: 'craveping', path: 'oauthredirect' }),
+      responseType: AuthSession.ResponseType.Code,
+      usePKCE: true,
+    },
+    googleDiscovery,
+  );
+  const handledGoogleCode = useRef<string | null>(null);
+  const [pins, setPins] = useState<number[]>([]);
+  const [paste, setPaste] = useState('');
+  const [pinMsg, setPinMsg] = useState('');
+  const loaded = useRef(false);
+
+  const cuisines = useMemo(
+    () => [...new Set(PLACES.flatMap((p) => p.cuisines))].sort(), []);
+  const pinnedPlaces = useMemo(() => {
+    const list = PLACES.filter((p) => pins.includes(p.id));
+    if (coords) list.sort((a, b) =>
+      distKm(coords.lat, coords.lng, a.lat, a.lng) - distKm(coords.lat, coords.lng, b.lat, b.lng));
+    return list;
+  }, [pins, coords]);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const [a, p] = await Promise.all([
+          AsyncStorage.getItem(AUTH_KEY), AsyncStorage.getItem(PINS_KEY)]);
+        if (a) setAuth(JSON.parse(a));
+        if (p) setPins(JSON.parse(p));
+      } catch { /* start fresh */ }
+      loaded.current = true;
+    })();
+    const sub = Notifications.addNotificationResponseReceivedListener((r) => {
+      const reel = r.notification.request.content.data?.reel as string | undefined;
+      if (reel) Linking.openURL(reel);
+    });
+    (async () => {
+      const { status: fg } = await Location.requestForegroundPermissionsAsync();
+      if (fg !== 'granted') { setStatus('Location off — showing all places.'); return; }
+      const pos = await Location.getCurrentPositionAsync({});
+      setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+    })().catch(() => setStatus('Could not get location.'));
+    return () => sub.remove();
+  }, []);
+
+  useEffect(() => {
+    if (loaded.current) AsyncStorage.setItem(PINS_KEY, JSON.stringify(pins)).catch(() => {});
+  }, [pins]);
+  useEffect(() => {
+    if (loaded.current) {
+      (auth ? AsyncStorage.setItem(AUTH_KEY, JSON.stringify(auth))
+            : AsyncStorage.removeItem(AUTH_KEY)).catch(() => {});
+    }
+  }, [auth]);
+
+  useEffect(() => {
+    if (Platform.OS === 'ios') {
+      AppleAuthentication.isAvailableAsync().then(setAppleAvailable).catch(() => {});
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!googleResponse) return;
+    if (googleResponse.type !== 'success') {
+      if (googleResponse.type === 'error') setPinMsg('Google sign-in failed. Try again.');
+      return;
+    }
+    const code = googleResponse.params.code;
+    if (!code || !googleDiscovery?.tokenEndpoint || handledGoogleCode.current === code) return;
+    handledGoogleCode.current = code;
+    (async () => {
+      try {
+        const token = await AuthSession.exchangeCodeAsync(
+          {
+            clientId: GOOGLE_CLIENT_ID, code,
+            redirectUri: AuthSession.makeRedirectUri({ scheme: 'craveping', path: 'oauthredirect' }),
+            extraParams: googleRequest?.codeVerifier
+              ? { code_verifier: googleRequest.codeVerifier } : {},
+          },
+          googleDiscovery,
+        );
+        const info = googleDiscovery.userInfoEndpoint
+          ? await fetch(googleDiscovery.userInfoEndpoint, {
+              headers: { Authorization: `Bearer ${token.accessToken}` },
+            }).then((r) => r.json())
+          : {};
+        if (!info.sub) throw new Error('no user');
+        setAuth({
+          provider: 'google', userId: String(info.sub),
+          name: info.name ?? null, email: info.email ?? null,
+        });
+        setPinMsg('');
+      } catch {
+        setPinMsg('Google sign-in failed. Try again.');
+      }
+    })();
+  }, [googleResponse, googleDiscovery, googleRequest]);
+
+  const armGeofences = useCallback(async (pinIds: number[]) => {
+    const here = coords ?? { lat: 22.5726, lng: 88.3639 };
+    const nearest20 = PLACES.filter((p) => pinIds.includes(p.id))
+      .sort((a, b) => distKm(here.lat, here.lng, a.lat, a.lng) - distKm(here.lat, here.lng, b.lat, b.lng))
+      .slice(0, 20);
+    if (!nearest20.length) {
+      await Location.stopGeofencingAsync(GEOFENCE_TASK).catch(() => {});
+      return 0;
+    }
+    await Location.startGeofencingAsync(GEOFENCE_TASK, nearest20.map((p) => ({
+      identifier: String(p.id), latitude: p.lat, longitude: p.lng,
+      radius: 1000, notifyOnEnter: true, notifyOnExit: false,
+    })));
+    return nearest20.length;
+  }, [coords]);
+
+  // Keep armed geofences in sync with My Pins while alerts are on.
+  useEffect(() => {
+    if (alertsOn) armGeofences(pins).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pins]);
+
+  const results = useMemo(() => {
+    const words = norm(query).split(/\s+/).filter(Boolean);
+    let list = PLACES.filter((p) => {
+      if (cuisine && !p.cuisines.includes(cuisine)) return false;
+      const hay = norm([p.name, p.area ?? '', p.type ?? '', ...p.cuisines].join(' '));
+      return words.every((w) => hay.includes(w));
+    });
+    if (coords) {
+      list = [...list].sort((a, b) =>
+        distKm(coords.lat, coords.lng, a.lat, a.lng) - distKm(coords.lat, coords.lng, b.lat, b.lng));
+    }
+    return list;
+  }, [query, cuisine, coords]);
+
+  async function toggleAlerts() {
+    try {
+      if (alertsOn) {
+        await Location.stopGeofencingAsync(GEOFENCE_TASK);
+        setAlertsOn(false); setStatus('Passing alerts off.');
+        return;
+      }
+      if (!pins.length) {
+        setStatus('Pin a place in My Pins first — only your pins ping you.');
+        setTab('mypins');
+        return;
+      }
+      const notif = await Notifications.requestPermissionsAsync();
+      if (notif.status !== 'granted') { setStatus('Notifications not allowed.'); return; }
+      if (Platform.OS === 'android') {
+        await Notifications.setNotificationChannelAsync('default', {
+          name: 'CravePing passing alerts', importance: Notifications.AndroidImportance.HIGH,
+        });
+      }
+      const bg = await Location.requestBackgroundPermissionsAsync();
+      if (bg.status !== 'granted') {
+        setStatus('Set location to "Always" for passing alerts.'); return;
+      }
+      const n = await armGeofences(pins);
+      setAlertsOn(true);
+      setStatus(`Passing alerts on — your nearest ${n} pins, within 1km.`);
+    } catch {
+      setStatus('Alerts need the installed app build (not Expo Go).');
+    }
+  }
+
+  async function signInApple() {
+    try {
+      const credential = await AppleAuthentication.signInAsync({
+        requestedScopes: [
+          AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
+          AppleAuthentication.AppleAuthenticationScope.EMAIL,
+        ],
+      });
+      const name = credential.fullName
+        ? AppleAuthentication.formatFullName(credential.fullName) || null : null;
+      setAuth({
+        provider: 'apple', userId: credential.user,
+        name, email: credential.email ?? null,
+      });
+      setPinMsg('');
+    } catch (e: any) {
+      if (e?.code !== 'ERR_REQUEST_CANCELED') {
+        setPinMsg('Apple sign-in unavailable — setup pending (see README).');
+      }
+    }
+  }
+
+  function signInGoogle() {
+    if (!GOOGLE_CLIENT_ID) {
+      setPinMsg('Google sign-in setup pending — OAuth client ID not configured yet.');
+      return;
+    }
+    if (!googleRequest) {
+      setPinMsg('Google sign-in is still loading. Try again in a moment.');
+      return;
+    }
+    promptGoogle().catch(() => setPinMsg('Google sign-in failed. Try again.'));
+  }
+
+  function addFromPaste() {
+    const id = reelId(paste.trim());
+    if (!id) { setPinMsg('Paste an Instagram reel link.'); return; }
+    const place = PLACES.find((p) => p.reel && reelId(p.reel) === id);
+    if (!place) {
+      setPinMsg('That reel is not matched to a known place yet — it needs review before it can ping you.');
+      return;
+    }
+    if (pins.includes(place.id)) { setPinMsg(`${place.name} is already in My Pins.`); return; }
+    setPins([...pins, place.id]);
+    setPaste('');
+    setPinMsg(`Pinned ${place.name}.`);
+  }
+
+  const togglePin = (id: number) =>
+    setPins(pins.includes(id) ? pins.filter((x) => x !== id) : [...pins, id]);
+
+  const renderCard = ({ item: p }: { item: Place }) => (
+    <View style={styles.card}>
+      <PlacePhoto place={p} />
+      <View style={styles.cardBody}>
+        <View style={styles.nameRow}>
+          <Text style={styles.name}>{p.name}</Text>
+          {coords && (
+            <Text style={styles.dist}>{distKm(coords.lat, coords.lng, p.lat, p.lng).toFixed(1)} km</Text>
+          )}
+        </View>
+        <Text style={styles.meta}>
+          {[p.cuisines.join(' · '), p.area].filter(Boolean).join('  ·  ')}
+        </Text>
+        {!!p.address && <Text style={styles.metaDim} numberOfLines={1}>{p.address}</Text>}
+        {p.creatorsChoice && <Text style={styles.badge}>CREATOR'S CHOICE</Text>}
+        <View style={styles.actions}>
+          {!!p.reel && (
+            <Pressable onPress={() => Linking.openURL(p.reel!)}>
+              <Text style={[styles.action, styles.reel]}>Watch Reel</Text>
+            </Pressable>
+          )}
+          <Pressable onPress={() => Linking.openURL(
+            `https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`)}>
+            <Text style={styles.action}>Directions</Text>
+          </Pressable>
+          <Pressable onPress={() => togglePin(p.id)}>
+            <Text style={[styles.action, pins.includes(p.id) && styles.pinned]}>
+              {pins.includes(p.id) ? 'Pinned' : 'Pin'}
+            </Text>
+          </Pressable>
+        </View>
+      </View>
+    </View>
+  );
+
+  return (
+    <SafeAreaView style={styles.root}>
+      <StatusBar style="light" />
+      <View style={styles.header}>
+        <View style={styles.headerRow}>
+          <Text style={styles.logo}>CravePing<Text style={styles.logoDot}>.</Text></Text>
+          <Pressable onPress={toggleAlerts} hitSlop={8}>
+            <Text style={[styles.alertToggle, alertsOn && styles.alertToggleOn]}>
+              {alertsOn ? 'Alerts on' : 'Alerts'}
+            </Text>
+          </Pressable>
+        </View>
+        <Text style={styles.tagline}>Reel-checked places, near you.</Text>
+        {!!status && <Text style={styles.status}>{status}</Text>}
+      </View>
+
+      <View style={styles.tabs}>
+        {([['explore', 'Explore'], ['mypins', 'My Pins']] as const).map(([key, label]) => (
+          <Pressable key={key} style={styles.tab} onPress={() => setTab(key)}>
+            <Text style={[styles.tabText, tab === key && styles.tabTextOn]}>{label}</Text>
+            <View style={[styles.tabLine, tab === key && styles.tabLineOn]} />
+          </Pressable>
+        ))}
+      </View>
+
+      {tab === 'explore' ? (
+        <>
+          <View style={styles.controls}>
+            <TextInput
+              style={styles.search}
+              placeholder="Search place, cuisine or area"
+              placeholderTextColor="#737373"
+              value={query}
+              onChangeText={setQuery}
+              autoCorrect={false}
+            />
+            <Pressable style={styles.menuToggle} onPress={() => setMenuOpen(!menuOpen)}>
+              <Text style={styles.menuToggleText}>
+                {cuisine ?? 'All cuisines'}
+              </Text>
+              <Text style={styles.menuShow}>{menuOpen ? 'Close' : 'Cuisine'}</Text>
+            </Pressable>
+            {menuOpen && (
+              <View style={styles.chips}>
+                <Pressable style={[styles.chip, !cuisine && styles.chipOn]}
+                  onPress={() => setCuisine(null)}>
+                  <Text style={[styles.chipText, !cuisine && styles.chipTextOn]}>All</Text>
+                </Pressable>
+                {cuisines.map((c) => (
+                  <Pressable key={c} style={[styles.chip, cuisine === c && styles.chipOn]}
+                    onPress={() => setCuisine(cuisine === c ? null : c)}>
+                    <Text style={[styles.chipText, cuisine === c && styles.chipTextOn]}>{c}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            )}
+          </View>
+          <Text style={styles.count}>
+            {results.length} PLACES{coords ? ' · NEAREST FIRST' : ''}
+          </Text>
+          <FlatList data={results} keyExtractor={(p) => String(p.id)}
+            contentContainerStyle={styles.list} renderItem={renderCard}
+            ListFooterComponent={<PhotoAttributionFooter />} />
+        </>
+      ) : !auth ? (
+        <View style={styles.panel}>
+          <Text style={styles.panelTitle}>My Pins</Text>
+          <Text style={styles.panelSub}>
+            Your saved places, and the only ones that ping you nearby.
+            One tap to continue.
+          </Text>
+          {Platform.OS === 'ios' && appleAvailable ? (
+            <AppleAuthentication.AppleAuthenticationButton
+              buttonType={AppleAuthentication.AppleAuthenticationButtonType.CONTINUE}
+              buttonStyle={AppleAuthentication.AppleAuthenticationButtonStyle.WHITE}
+              cornerRadius={12}
+              style={styles.appleBtn}
+              onPress={signInApple}
+            />
+          ) : Platform.OS === 'ios' ? (
+            <Pressable style={styles.primaryBtn}
+              onPress={() => setPinMsg('Apple sign-in setup pending on this build.')}>
+              <Text style={styles.primaryBtnText}>Continue with Apple</Text>
+            </Pressable>
+          ) : null}
+          <Pressable style={styles.secondaryBtn} onPress={signInGoogle}>
+            <Text style={styles.secondaryBtnText}>Continue with Google</Text>
+          </Pressable>
+          {/* DEV ONLY: local testing bypass, not real verification. Remove before launch. */}
+          <Pressable onPress={() => setAuth({
+            provider: 'dev', userId: 'dev', name: null, email: null })}>
+            <Text style={styles.dev}>DEV ONLY — skip login</Text>
+          </Pressable>
+          {!!pinMsg && <Text style={styles.status}>{pinMsg}</Text>}
+        </View>
+      ) : (
+        <>
+          <View style={styles.controls}>
+            <View style={styles.accountRow}>
+              <Text style={styles.account}>
+                {auth.provider === 'dev' ? 'Dev test login'
+                  : auth.name ?? auth.email ?? `Signed in with ${auth.provider}`}
+              </Text>
+              <Pressable onPress={() => setAuth(null)} hitSlop={8}>
+                <Text style={styles.signOut}>Sign out</Text>
+              </Pressable>
+            </View>
+            <TextInput style={styles.search} placeholder="Paste an Instagram reel link"
+              placeholderTextColor="#737373" value={paste} onChangeText={setPaste}
+              autoCorrect={false} autoCapitalize="none" />
+            <Pressable style={styles.menuToggle} onPress={addFromPaste}>
+              <Text style={styles.menuToggleText}>Pin this reel's place</Text>
+              <Text style={styles.menuShow}>Add</Text>
+            </Pressable>
+            {!!pinMsg && <Text style={styles.status}>{pinMsg}</Text>}
+          </View>
+          <Text style={styles.count}>
+            {pinnedPlaces.length} PINNED · ONLY THESE PING YOU
+          </Text>
+          <FlatList data={pinnedPlaces} keyExtractor={(p) => String(p.id)}
+            contentContainerStyle={styles.list} renderItem={renderCard}
+            ListFooterComponent={<PhotoAttributionFooter />}
+            ListEmptyComponent={
+              <Text style={styles.empty}>
+                No pins yet. Paste a reel link above, or pin a place from Explore.
+              </Text>
+            } />
+        </>
+      )}
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1, backgroundColor: '#0a0a0a' },
+  header: { paddingTop: 20, paddingHorizontal: 24 },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
+  logo: { fontSize: 24, fontWeight: '600', color: '#fafafa', letterSpacing: -0.5 },
+  logoDot: { color: '#e63b2e' },
+  tagline: { color: '#a3a3a3', fontSize: 14, marginTop: 4 },
+  alertToggle: { color: '#a3a3a3', fontSize: 14, fontWeight: '500' },
+  alertToggleOn: { color: '#e63b2e' },
+  status: { color: '#a3a3a3', fontSize: 13, marginTop: 10, lineHeight: 18 },
+  tabs: {
+    flexDirection: 'row', gap: 28, paddingHorizontal: 24, marginTop: 24,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#262626',
+  },
+  tab: { paddingBottom: 10 },
+  tabText: { color: '#737373', fontSize: 15, fontWeight: '500' },
+  tabTextOn: { color: '#fafafa' },
+  tabLine: { height: 2, marginTop: 10, marginBottom: -11, backgroundColor: 'transparent' },
+  tabLineOn: { backgroundColor: '#fafafa' },
+  controls: { paddingHorizontal: 24, paddingTop: 20, gap: 4 },
+  search: {
+    backgroundColor: '#171717', color: '#fafafa', borderRadius: 12,
+    paddingVertical: 13, paddingHorizontal: 16, fontSize: 15,
+  },
+  menuToggle: {
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+    paddingVertical: 14,
+  },
+  menuToggleText: { color: '#fafafa', fontSize: 15 },
+  menuShow: { color: '#737373', fontSize: 14 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingBottom: 12 },
+  chip: {
+    borderWidth: StyleSheet.hairlineWidth, borderColor: '#404040', borderRadius: 999,
+    paddingVertical: 7, paddingHorizontal: 13,
+  },
+  chipOn: { backgroundColor: '#fafafa', borderColor: '#fafafa' },
+  chipText: { color: '#d4d4d4', fontSize: 13 },
+  chipTextOn: { color: '#0a0a0a', fontWeight: '600' },
+  count: {
+    color: '#737373', fontSize: 11, letterSpacing: 1.2,
+    paddingHorizontal: 24, paddingTop: 16, paddingBottom: 4,
+  },
+  list: { paddingHorizontal: 24, paddingBottom: 32 },
+  card: {
+    flexDirection: 'row', gap: 16, paddingVertical: 20,
+    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: '#262626',
+  },
+  cardBody: { flex: 1 },
+  nameRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', gap: 12 },
+  name: { color: '#fafafa', fontSize: 16, fontWeight: '600', flex: 1 },
+  dist: { color: '#737373', fontSize: 13 },
+  meta: { color: '#a3a3a3', fontSize: 13, marginTop: 4, lineHeight: 18 },
+  metaDim: { color: '#737373', fontSize: 13, marginTop: 2 },
+  badge: { color: '#737373', fontSize: 10, letterSpacing: 1.2, marginTop: 8 },
+  actions: { flexDirection: 'row', gap: 22, marginTop: 12 },
+  action: { color: '#d4d4d4', fontSize: 14, fontWeight: '500' },
+  reel: { color: '#e63b2e' },
+  pinned: { color: '#fafafa', fontWeight: '700' },
+  panel: { paddingHorizontal: 24, paddingTop: 32, gap: 16 },
+  panelTitle: { color: '#fafafa', fontSize: 28, fontWeight: '600', letterSpacing: -0.5 },
+  panelSub: { color: '#a3a3a3', fontSize: 15, lineHeight: 22 },
+  primaryBtn: { backgroundColor: '#fafafa', borderRadius: 12, paddingVertical: 15, alignItems: 'center' },
+  primaryBtnText: { color: '#0a0a0a', fontSize: 15, fontWeight: '600' },
+  appleBtn: { height: 50, alignSelf: 'stretch' },
+  secondaryBtn: {
+    borderWidth: StyleSheet.hairlineWidth, borderColor: '#404040', borderRadius: 12,
+    paddingVertical: 15, alignItems: 'center',
+  },
+  secondaryBtnText: { color: '#fafafa', fontSize: 15, fontWeight: '600' },
+  dev: { color: '#737373', fontSize: 13, textAlign: 'center', marginTop: 4 },
+  linkMuted: { color: '#a3a3a3', fontSize: 14, textAlign: 'center' },
+  accountRow: {
+    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
+    marginBottom: 8,
+  },
+  account: { color: '#737373', fontSize: 13 },
+  signOut: { color: '#a3a3a3', fontSize: 13 },
+  empty: { color: '#a3a3a3', fontSize: 15, lineHeight: 22, paddingTop: 20 },
+});

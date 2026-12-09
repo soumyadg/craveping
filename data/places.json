@@ -1,0 +1,2945 @@
+[
+ {
+  "id": 1,
+  "name": "Phoo Thai Eatery",
+  "lat": 22.50644,
+  "lng": 88.36694,
+  "reel": "https://www.instagram.com/reel/DdpG_Ilzeql/",
+  "area": "Dhakuria",
+  "address": "Ground Floor Cafe, 28, Gariahat Rd S, Dhakuria, Selimpur, Kolkata 700031",
+  "type": "Restaurant",
+  "cuisines": [
+   "Cafe/Coffee",
+   "Continental"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ81dIXgBxAjoRuApLaPOduXU"
+ },
+ {
+  "id": 2,
+  "name": "Mise En Place",
+  "lat": 22.506633,
+  "lng": 88.367499,
+  "reel": "https://www.instagram.com/reel/DaSgu_EPK20/",
+  "area": "Dhakuria",
+  "address": "Ground Floor Cafe, 28, Gariahat Rd S, Dhakuria, Selimpur, Kolkata 700031",
+  "type": "Restaurant",
+  "cuisines": [
+   "Cafe/Coffee",
+   "Continental"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJtS1RqphxAjoRIxIvH0a6VJI"
+ },
+ {
+  "id": 3,
+  "name": "Splash Luxorant",
+  "lat": 22.51397,
+  "lng": 88.35365,
+  "reel": "https://www.instagram.com/reel/DAtDBARSjF9/",
+  "area": "Southern Avenue",
+  "address": "100, Ground Floor, Raja Basanta Roy Road, Southern Avenue, Kolkata 700029",
+  "type": "Restaurant",
+  "cuisines": [
+   "Continental",
+   "North Indian"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ1fIQCXNxAjoRW-zXfmnmUyI"
+ },
+ {
+  "id": 4,
+  "name": "Soy Yum (Soyyum)",
+  "lat": 22.51474,
+  "lng": 88.36227,
+  "reel": "https://www.instagram.com/reel/DdzCAHbzIde/",
+  "area": "Golpark",
+  "address": "P353B, Keyatala Rd, Golpark, Hemanta Mukherjee Sarani, Hindustan Park, Kolkata 700029",
+  "type": "Cafe",
+  "cuisines": [
+   "Cafe/Coffee",
+   "Korean",
+   "Japanese"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJNUfvBgBxAjoRkSHtnVJMzQU"
+ },
+ {
+  "id": 5,
+  "name": "7 Grams Café",
+  "lat": 22.51981,
+  "lng": 88.35106,
+  "reel": "https://www.instagram.com/reel/Ddl1sOQzYSo/",
+  "area": "Kalighat",
+  "address": "45, Kabi Sabitri Prasanna, Manoharpukur, Kalighat, Kolkata 700026",
+  "type": "Cafe",
+  "cuisines": [
+   "Cafe/Coffee"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ3bEKawB3AjoRoPMDKPKfFfg"
+ },
+ {
+  "id": 6,
+  "name": "Yayavar — Hyatt Centric",
+  "lat": 22.52345,
+  "lng": 88.36373,
+  "reel": "https://www.instagram.com/reel/DdMXWDPzkeE/",
+  "area": "Ballygunge",
+  "address": "17, Garcha 1st Ln, Dover Terrace, Ballygunge, Kolkata 700019",
+  "type": "Restaurant",
+  "cuisines": [
+   "South Indian",
+   "North Indian"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJKdwfrzx3AjoR_Ep2T_c--xo"
+ },
+ {
+  "id": 7,
+  "name": "Yours Truly",
+  "lat": 22.53226,
+  "lng": 88.34557,
+  "reel": "https://www.instagram.com/reel/DSIRW5wEntS/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJta3zsEN3AjoRyo0d8c5QQcw"
+ },
+ {
+  "id": 8,
+  "name": "Master Jackie",
+  "lat": 22.54281,
+  "lng": 88.34768,
+  "reel": "https://www.instagram.com/reel/DUYI6POEytB/",
+  "area": "Elgin",
+  "address": "Unit No. 2, Ground Floor, 1, Edward Court, 55, Jawaharlal Nehru Rd, Elgin, Kolkata 700071",
+  "type": "Restaurant",
+  "cuisines": [
+   "Chinese",
+   "Indo-Chinese"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJMy_zJ153AjoRY-gD601XSYo"
+ },
+ {
+  "id": 9,
+  "name": "Alivee Café",
+  "lat": 22.5405,
+  "lng": 88.38194,
+  "reel": "https://www.instagram.com/reel/DXGbQSPEUuq/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJxR3tbBZ3AjoRc3bmf0LWLfI"
+ },
+ {
+  "id": 10,
+  "name": "Ramanee",
+  "lat": 22.54312,
+  "lng": 88.32897,
+  "reel": "https://www.instagram.com/reel/DJlJEJKJ6VC/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [
+   "South Indian"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": null
+ },
+ {
+  "id": 11,
+  "name": "The Dockyard Co.",
+  "lat": 22.54835,
+  "lng": 88.31894,
+  "reel": "https://www.instagram.com/reel/DFey_vTto6r/",
+  "area": "Khidirpur",
+  "address": "Jetty 8, Indenture Memorial at Clock Tower, Garden Reach Rd, Andaman Dock, Khidirpur, Kolkata 700043",
+  "type": "Restaurant",
+  "cuisines": [
+   "Continental",
+   "North Indian"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJHeN8oK55AjoRc8B9tyGYCv4"
+ },
+ {
+  "id": 12,
+  "name": "Milli Milli",
+  "lat": 22.54329,
+  "lng": 88.3521,
+  "reel": "https://www.instagram.com/reel/De_2KbET8e_/",
+  "area": "Camac Street",
+  "address": "9th floor, Fort Knox Building, 6, Camac Street, Kolkata 700017",
+  "type": "Bar",
+  "cuisines": [
+   "Bars/Cocktails"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJryCCfV53AjoRisfduO6StAA"
+ },
+ {
+  "id": 13,
+  "name": "In My Room",
+  "lat": 22.55091,
+  "lng": 88.35395,
+  "reel": "https://www.instagram.com/reel/De7GGsvzF0e/",
+  "area": "Park Street",
+  "address": "1st Floor, Park Center, 24 Park Street, Kolkata 700016",
+  "type": "Bar",
+  "cuisines": [
+   "Bars/Cocktails"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ6fPa2bp3AjoRZLjGwHhzO-M"
+ },
+ {
+  "id": 14,
+  "name": "Monkey Bar",
+  "lat": 22.55091,
+  "lng": 88.35395,
+  "reel": "https://www.instagram.com/reel/DdWxAVxTnd1/",
+  "area": "Park Street",
+  "address": "1st Floor, Park Center, 24 Park Street, Kolkata 700016",
+  "type": "Bar",
+  "cuisines": [
+   "Bars/Cocktails"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJI1HDujh3AjoRe2chNETA8wM"
+ },
+ {
+  "id": 15,
+  "name": "The Swinton House",
+  "lat": 22.55091,
+  "lng": 88.35395,
+  "reel": "https://www.instagram.com/reel/Dd0Z_geBeRC/",
+  "area": "Park Street",
+  "address": "1st Floor, Park Center, 24 Park Street, Kolkata 700016",
+  "type": "Bar",
+  "cuisines": [
+   "Bars/Cocktails"
+  ],
+  "creatorsChoice": true,
+  "excluded": false,
+  "googlePlaceId": "ChIJ7ZzFZpt3AjoRwghSLHABMDo"
+ },
+ {
+  "id": 16,
+  "name": "Fabbrica Originale",
+  "lat": 22.55224,
+  "lng": 88.3526,
+  "reel": "https://www.instagram.com/reel/DAVbOLmIOfl/",
+  "area": "Park Street",
+  "address": "Ground Floor, 18A, Park Street, Kolkata 700071",
+  "type": "Restaurant",
+  "cuisines": [
+   "Italian"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJa2bG-zx3AjoRDPbp5zYHQKQ"
+ },
+ {
+  "id": 17,
+  "name": "Yokocho",
+  "lat": 22.55091,
+  "lng": 88.35395,
+  "reel": "https://www.instagram.com/reel/DUvovGVEq4d/",
+  "area": "Park Street",
+  "address": "1st Floor, Park Center, 24 Park Street, Kolkata 700016",
+  "type": "Bar",
+  "cuisines": [
+   "Bars/Cocktails"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJlbPVxKl3AjoRUfL7__3yB5c"
+ },
+ {
+  "id": 18,
+  "name": "Gazeboo",
+  "lat": 22.55074,
+  "lng": 88.35633,
+  "reel": "https://www.instagram.com/reel/C8JONeJPpId/",
+  "area": "Esplanade",
+  "address": "1, Park Ln, Esplanade, Mullick Bazar, Taltala, Kolkata 700016",
+  "type": "Restaurant",
+  "cuisines": [
+   "North Indian",
+   "Mughlai"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJnSIbWvx3AjoRg5viP0wowuo"
+ },
+ {
+  "id": 19,
+  "name": "Nymerah",
+  "lat": 22.545105,
+  "lng": 88.347989,
+  "reel": "https://www.instagram.com/reel/DaAiN14znSh/",
+  "area": "Chowringhee",
+  "address": "7th Floor, 50, Chowringhee Road, Elgin, Kolkata 700071",
+  "type": "Restaurant",
+  "cuisines": [
+   "Continental",
+   "Italian",
+   "Japanese"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJa0kFMvN3AjoRkDj29qPG5F8"
+ },
+ {
+  "id": 20,
+  "name": "Fairlawn Garden Café",
+  "lat": 22.55835,
+  "lng": 88.35267,
+  "reel": "https://www.instagram.com/reel/DSb-iMhkh20/",
+  "area": "Esplanade",
+  "address": "13A, Sudder Street, Esplanade, Kolkata 700016",
+  "type": "Cafe",
+  "cuisines": [
+   "Cafe/Coffee",
+   "Continental"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": null
+ },
+ {
+  "id": 21,
+  "name": "New Cathay Restaurant",
+  "lat": 22.5612,
+  "lng": 88.351,
+  "reel": "https://www.instagram.com/reel/DXynDgBP2lz/",
+  "area": "Esplanade",
+  "address": "Grand Hotel Arcade, 17/1, Jawaharlal Nehru Rd (Chowringhee Rd), Esplanade, Dharmatala, Kolkata 700013",
+  "type": "Restaurant",
+  "cuisines": [
+   "Chinese",
+   "Indo-Chinese"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJXxIAVgh3AjoRzPDFku9j74M"
+ },
+ {
+  "id": 22,
+  "name": "Desi Lane",
+  "lat": 22.56408,
+  "lng": 88.3517,
+  "reel": "https://www.instagram.com/reel/DLjfexoTjHZ/",
+  "area": "Esplanade",
+  "address": "5, Jawaharlal Nehru Rd, Metro Cinema / Metro Central Mall, Esplanade, Dharmatala, Kolkata 700013",
+  "type": "Bar",
+  "cuisines": [
+   "North Indian",
+   "Bars/Cocktails"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ6WoV1o13AjoRisQHOAbCvE0"
+ },
+ {
+  "id": 23,
+  "name": "Galawat",
+  "lat": 22.57186,
+  "lng": 88.43357,
+  "reel": "https://www.instagram.com/reel/DNSah_qvmo0/",
+  "area": "Salt Lake Sector V",
+  "address": "Globsyn Crystals, Crystal 1, Premises XI-11&12, Block EP, Sector 5, Salt Lake, Kolkata",
+  "type": "Restaurant",
+  "cuisines": [
+   "North Indian",
+   "Mughlai"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJHfhNeLl1AjoRn-18t4l16E4"
+ },
+ {
+  "id": 24,
+  "name": "Kareem's",
+  "lat": 22.56901,
+  "lng": 88.43412,
+  "reel": "https://www.instagram.com/reel/DRYyNKgAQFO/",
+  "area": "Salt Lake Sector V",
+  "address": "PS Srijan Corporate Park, Retail Unit 2, Tower I, Plot G-2, Street No. 25, GP Block, Sector V, Kolkata 700091",
+  "type": "Restaurant",
+  "cuisines": [
+   "North Indian",
+   "Mughlai"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJi____651AjoRCwWbbdQeq9M"
+ },
+ {
+  "id": 25,
+  "name": "Shorshe",
+  "lat": 22.59031,
+  "lng": 88.4114,
+  "reel": "https://www.instagram.com/reel/DVn6LH9j1nq/",
+  "area": "Salt Lake Sector 1",
+  "address": "Hotel De Sovrani, DD 21, Sector 1, Salt Lake, Kolkata 700064",
+  "type": "Restaurant",
+  "cuisines": [
+   "Bengali"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJrYBiRIR1AjoREJBiRMO23xw"
+ },
+ {
+  "id": 26,
+  "name": "Saragarhi Durbaar",
+  "lat": 22.5929,
+  "lng": 88.41308,
+  "reel": "https://www.instagram.com/reel/DYL_uuPBIZQ/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJXZ9ivvJ1AjoR9K4pj_uP2NA"
+ },
+ {
+  "id": 27,
+  "name": "Vaayu by Caravan Café",
+  "lat": 22.58969,
+  "lng": 88.4085,
+  "reel": "https://www.instagram.com/reel/DTcuWpMEnUC/",
+  "area": "Salt Lake Sector 1",
+  "address": "Above Caravan Cafe, DC 27/26, 2nd Cross Rd, DC Block, Sector 1, near City Centre 1, Kolkata 700064",
+  "type": "Cafe",
+  "cuisines": [
+   "Cafe/Coffee",
+   "Continental"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJTw-gWAB1AjoRtLnYtcPPsRw"
+ },
+ {
+  "id": 28,
+  "name": "The Royal Reception",
+  "lat": 22.51384,
+  "lng": 88.3945,
+  "reel": "https://www.instagram.com/reel/DAlZyffN1oZ/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": true,
+  "googlePlaceId": null
+ },
+ {
+  "id": 29,
+  "name": "6 Pence Restaurant",
+  "lat": 22.50228,
+  "lng": 88.36032,
+  "reel": "https://www.instagram.com/reel/DgJzwcPhSel/",
+  "area": "Jodhpur Park",
+  "address": "P-73C, Prince Anwar Shah Rd, Jodhpur Park, Kolkata 700045",
+  "type": "Restaurant",
+  "cuisines": [
+   "North Indian"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ32y5asVxAjoRLw3yr8myeWc"
+ },
+ {
+  "id": 30,
+  "name": "Bae Momo by Bae Kebbabi",
+  "lat": 22.48567,
+  "lng": 88.36441,
+  "reel": "https://www.instagram.com/reel/Df8_sZWBv0c/",
+  "area": "Bijoygarh",
+  "address": "1/1b, Sree Colony Bazar Rd, Bijoygarh, Sree Colony, Netaji Nagar, Kolkata 700092",
+  "type": "Restaurant",
+  "cuisines": [
+   "Street Food"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJV4_jagBxAjoRaV_gKve66lQ"
+ },
+ {
+  "id": 31,
+  "name": "Baro Kuthi Rajbari Heritage Dining",
+  "lat": 22.60665,
+  "lng": 88.38863,
+  "reel": "https://www.instagram.com/reel/DfMAZMyhGQj/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJPeD9tGZ3AjoRIA0-37MxcJk"
+ },
+ {
+  "id": 32,
+  "name": "Boho Trunk Cafe, Boutique & Store",
+  "lat": 22.50099,
+  "lng": 88.35142,
+  "reel": null,
+  "area": "Prince Anwar Shah Road",
+  "address": "38, Indrani Park Rd, near Jogesh Chandra Chaudhuri Law College, Prince Anwar Shah Road, Kolkata 700033",
+  "type": "Cafe",
+  "cuisines": [
+   "Continental",
+   "Cafe/Coffee"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJu0hd7TJxAjoRIOli4eaZiFU"
+ },
+ {
+  "id": 33,
+  "name": "Cafe Courting Coffees",
+  "lat": 22.58878,
+  "lng": 88.42792,
+  "reel": null,
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": true,
+  "googlePlaceId": "ChIJgQxYKZZ1AjoRMEIvqzBEOIU"
+ },
+ {
+  "id": 34,
+  "name": "Club Diora",
+  "lat": 22.53734,
+  "lng": 88.35147,
+  "reel": "https://www.instagram.com/reel/Df_dMxphDIH/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ08TiYN53AjoRyDS9d7akxtc"
+ },
+ {
+  "id": 35,
+  "name": "Dosa Coffee Thindi",
+  "lat": 22.60259,
+  "lng": 88.40506,
+  "reel": null,
+  "area": "Lake Town",
+  "address": "238, Lake Town Rd, near Central Bank of India, Block B, Sreebhumi, Lake Town, Kolkata 700089",
+  "type": "Restaurant",
+  "cuisines": [
+   "South Indian",
+   "Cafe/Coffee"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJoz9Oqvd1AjoR0Y82luYL5Hw"
+ },
+ {
+  "id": 36,
+  "name": "Hong Kong Chinese Restaurant",
+  "lat": 22.58224,
+  "lng": 88.39092,
+  "reel": "https://www.instagram.com/reel/DfTwSJlhmy9/",
+  "area": "Kankurgachi",
+  "address": "P-16/1, CIT Rd, Scheme 7M, Kankurgachi, Kolkata 700054",
+  "type": "Restaurant",
+  "cuisines": [
+   "Indo-Chinese",
+   "Chinese"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ2zSSA3B2AjoRIaajbJSymzE"
+ },
+ {
+  "id": 37,
+  "name": "Kebab Chacha",
+  "lat": 22.51445,
+  "lng": 88.3559,
+  "reel": null,
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": true,
+  "googlePlaceId": null
+ },
+ {
+  "id": 38,
+  "name": "Mirabelle, Salt Lake",
+  "lat": 22.59421,
+  "lng": 88.42156,
+  "reel": "https://www.instagram.com/reel/DfOldV6BPLV/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJJX-U4kN1AjoRrg11QjTSC5c"
+ },
+ {
+  "id": 39,
+  "name": "Pancham Er Adday",
+  "lat": 22.51805,
+  "lng": 88.36424,
+  "reel": null,
+  "area": "Hindustan Park",
+  "address": "62/3, Hindustan Park Rd, Golpark, Hindustan Park, Gariahat, Kolkata 700029",
+  "type": "Cafe",
+  "cuisines": [
+   "Continental",
+   "Cafe/Coffee"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJKdftY-t3AjoRqHKWptVkcbA"
+ },
+ {
+  "id": 40,
+  "name": "Shanghai — Flavours of Chinatown",
+  "lat": 22.47843,
+  "lng": 88.3763,
+  "reel": "https://www.instagram.com/reel/CZTKGkhIiyZ/",
+  "area": "Garia",
+  "address": "18, Raja Subodh Chandra Mallick Rd, Kusum Kanan, Garia, Kolkata 700047",
+  "type": "Restaurant",
+  "cuisines": [
+   "Chinese",
+   "Indo-Chinese"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJaQYJCI9xAjoRc_odDE7fJ7o"
+ },
+ {
+  "id": 41,
+  "name": "Snack on Sushi",
+  "lat": 22.52932,
+  "lng": 88.36928,
+  "reel": null,
+  "area": "Ballygunge",
+  "address": "3/2, Baman Para Lane, Bondel Rd, Ballygunge, Kolkata 700019",
+  "type": "Restaurant",
+  "cuisines": [
+   "Japanese"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": null
+ },
+ {
+  "id": 42,
+  "name": "Tasty Corner",
+  "lat": 22.52424,
+  "lng": 88.36707,
+  "reel": "https://www.instagram.com/reel/DfJZnujhBuI/",
+  "area": "Ekdalia, Ballygunge",
+  "address": "18, Anil Maitra Rd, Ekdalia, Ballygunge, Kolkata 700019",
+  "type": "Street Food",
+  "cuisines": [
+   "Street Food",
+   "Bengali"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ3XAIUcN2AjoRL9bNvQCWrYs"
+ },
+ {
+  "id": 43,
+  "name": "The Melbourne Cafe",
+  "lat": 22.50444,
+  "lng": 88.36222,
+  "reel": null,
+  "area": "Jodhpur Park",
+  "address": "D/2, Jodhpur Park, Kolkata 700068",
+  "type": "Cafe",
+  "cuisines": [
+   "Cafe/Coffee",
+   "Continental"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJfQ7DSnlxAjoRNOEArTVsnmE"
+ },
+ {
+  "id": 44,
+  "name": "The Nest Cafe",
+  "lat": 22.49574,
+  "lng": 88.37062,
+  "reel": null,
+  "area": "Jadavpur",
+  "address": "58/1, Central Rd (2nd/3rd floor, above Bawarchi), Jadavpur, Kolkata 700032",
+  "type": "Cafe",
+  "cuisines": [
+   "Continental",
+   "Cafe/Coffee"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJMTR_BCNxAjoR-g34F7EgyPk"
+ },
+ {
+  "id": 45,
+  "name": "Tribe Kolkata",
+  "lat": 22.59207,
+  "lng": 88.39942,
+  "reel": null,
+  "area": "Salt Lake Sector 1",
+  "address": "AB-025, 1st Cross Rd, AB Block, Sector 1, Bidhannagar, Kolkata 700064",
+  "type": "Cafe",
+  "cuisines": [
+   "Continental",
+   "Cafe/Coffee"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJOTx49dl3AjoRBiB-Tx5g_9g"
+ },
+ {
+  "id": 46,
+  "name": "Panj Tara (Soniotel Hotel, Howrah)",
+  "lat": 22.60059,
+  "lng": 88.23131,
+  "reel": null,
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJDVcaNh5_AjoRlIKbZrQDxng"
+ },
+ {
+  "id": 47,
+  "name": "Devi Chowdhurani",
+  "lat": 22.57672,
+  "lng": 88.43289,
+  "reel": "https://www.instagram.com/reel/DAlPyFxSSKT/",
+  "area": "Salt Lake Sector V",
+  "address": "46, Street Number 10, DN Block, Sector V, Bidhannagar, Kolkata 700091",
+  "type": "Restaurant",
+  "cuisines": [
+   "Bengali"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJE9IOU1l1AjoRjRBK2i0Vzpg"
+ },
+ {
+  "id": 48,
+  "name": "Olive Café & Bar",
+  "lat": 22.54415,
+  "lng": 88.35806,
+  "reel": "https://www.instagram.com/reel/DIl7GBazW9I/",
+  "area": "Shakespeare Sarani",
+  "address": "6th Floor, 40, Shakespeare Sarani, Kolkata 700017",
+  "type": "Cafe",
+  "cuisines": [
+   "Greek/Mediterranean",
+   "Bars/Cocktails"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ25mIUP13AjoR0s5IsvW9-tg"
+ },
+ {
+  "id": 49,
+  "name": "Roots",
+  "lat": 22.54281,
+  "lng": 88.34768,
+  "reel": "https://www.instagram.com/reel/DAdfeSDyEGx/",
+  "area": "Elgin",
+  "address": "Unit No. 2, Ground Floor, 1, Edward Court, 55, Jawaharlal Nehru Rd, Elgin, Kolkata 700071",
+  "type": "Restaurant",
+  "cuisines": [
+   "Chinese",
+   "Indo-Chinese"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJRcDR7bV3AjoRVSv_GPfnxBk"
+ },
+ {
+  "id": 50,
+  "name": "Bageecha Café",
+  "lat": 22.5696,
+  "lng": 88.34238,
+  "reel": "https://www.instagram.com/reel/DJ846EoyQj8/",
+  "area": "B.B.D. Bagh",
+  "address": "9/10, Kolkata Jetty, Strand Road, B.B.D. Bagh, Kolkata 700001",
+  "type": "Cafe",
+  "cuisines": [
+   "Cafe/Coffee"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJdVYKdI93AjoRLinE-DLizL4"
+ },
+ {
+  "id": 51,
+  "name": "Glenburn Penthouse",
+  "lat": 22.55009,
+  "lng": 88.34984,
+  "reel": "https://www.instagram.com/reel/DeOXBx0pDaA/",
+  "area": "Park Street area",
+  "address": "Kanak Towers, 7A, Russell Street (Anandilal Poddar Sarani), Park Street area, Kolkata 700071",
+  "type": "Restaurant",
+  "cuisines": [
+   "Continental",
+   "North Indian"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJSfT3fcB3AjoRmuRkT7qzbco"
+ },
+ {
+  "id": 52,
+  "name": "Take It Eazy",
+  "lat": 22.51445,
+  "lng": 88.36427,
+  "reel": "https://www.instagram.com/reel/DUqHDhhiYeS/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJpbGC32NxAjoRz88eDjVCpmk"
+ },
+ {
+  "id": 53,
+  "name": "Conversation Room",
+  "lat": 22.54281,
+  "lng": 88.34768,
+  "reel": null,
+  "area": "Elgin",
+  "address": "Unit No. 2, Ground Floor, 1, Edward Court, 55, Jawaharlal Nehru Rd, Elgin, Kolkata 700071",
+  "type": "Restaurant",
+  "cuisines": [
+   "Chinese",
+   "Indo-Chinese"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJQ3t3_s93AjoRc014mtwaoDk"
+ },
+ {
+  "id": 54,
+  "name": "Nutcase",
+  "lat": 22.52016,
+  "lng": 88.35379,
+  "reel": null,
+  "area": "Kalighat",
+  "address": "Ground Floor, 91, Manohar Pukur Rd, Manoharpukur, Kalighat, Kolkata 700029",
+  "type": "Bar",
+  "cuisines": [
+   "Bars/Cocktails"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJIxUIFC13AjoRA9cOACc_Sis"
+ },
+ {
+  "id": 55,
+  "name": "Peter Cat",
+  "lat": 22.55244,
+  "lng": 88.35259,
+  "reel": null,
+  "area": "Park Street",
+  "address": "Ground Floor, 18A, Park Street, Kolkata 700071",
+  "type": "Restaurant",
+  "cuisines": [
+   "Italian"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJHQVk-A93AjoRR4ecYP0gZIo"
+ },
+ {
+  "id": 56,
+  "name": "A Little Bit Sober",
+  "lat": 22.54031,
+  "lng": 88.34728,
+  "reel": null,
+  "area": "Bhowanipore",
+  "address": "2nd Floor, 60, Chowringee Rd, Sreepally, Bhowanipore, Kolkata 700020",
+  "type": "Bar",
+  "cuisines": [
+   "Bars/Cocktails"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJd_MARSp3AjoR5JaRRS2NG3E"
+ },
+ {
+  "id": 57,
+  "name": "Kin Thai (pop-up)",
+  "lat": 22.55125,
+  "lng": 88.35388,
+  "reel": "https://www.instagram.com/reel/DdRWgkuT4hg/",
+  "area": "Park Street",
+  "address": "1st Floor, Park Center, 24 Park Street, Kolkata 700016",
+  "type": "Bar",
+  "cuisines": [
+   "Bars/Cocktails"
+  ],
+  "creatorsChoice": false,
+  "excluded": true,
+  "googlePlaceId": null
+ },
+ {
+  "id": 58,
+  "name": "Calcutta Eatery",
+  "lat": 22.62901,
+  "lng": 88.41735,
+  "reel": "https://www.instagram.com/reel/C2fJAzjv9Jj/",
+  "area": "Nagerbazar",
+  "address": "Unit R1-7, Emami City Tower, 2 Jessore Road, Nagerbazar, Kolkata 700028",
+  "type": "Cloud Kitchen",
+  "cuisines": [
+   "Bengali"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJTVIoi7-f-DkRtjau50W5imw"
+ },
+ {
+  "id": 59,
+  "name": "Taste Buds Catering",
+  "lat": 22.53049,
+  "lng": 88.37484,
+  "reel": "https://www.instagram.com/reel/C_nc4DwIAoF/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJB9KKqJF3AjoRSlpeIIHsLJg"
+ },
+ {
+  "id": 60,
+  "name": "Chittaranjan Mistanna Bhandar",
+  "lat": 22.59872,
+  "lng": 88.36699,
+  "reel": "https://www.instagram.com/reel/DRPEFMXCZSZ/",
+  "area": "Shyambazar",
+  "address": "34B, Shyam Bazar Street, Shyambazar, Kolkata 700005",
+  "type": "Sweet",
+  "cuisines": [
+   "Bakery/Desserts"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJi_hkVDB2AjoRxpVeiHs5i6U"
+ },
+ {
+  "id": 61,
+  "name": "Aerosky Bar & Kitchen",
+  "lat": 22.632472,
+  "lng": 88.434442,
+  "reel": "https://www.instagram.com/reel/Df6YsYXBZ3p/",
+  "area": "VIP Road, Kaikhali",
+  "address": "173/04/05, Narayani Building (Transitel Boutique Hotel), VIP Road, Kaikhali, Rajarhat, Kolkata 700052",
+  "type": "Bar",
+  "cuisines": [
+   "Continental",
+   "Bars/Cocktails",
+   "Korean"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJqXC3XAaf-DkRw0Nx3mK6CwE"
+ },
+ {
+  "id": 62,
+  "name": "Café Marrakech",
+  "lat": 22.5176,
+  "lng": 88.36031,
+  "reel": "https://www.instagram.com/reel/DftdMLGo6FK/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJvRF2q6d3AjoRXo2eQs6YkHo"
+ },
+ {
+  "id": 63,
+  "name": "Canister Cafe (Cafe The Canister)",
+  "lat": 22.5993,
+  "lng": 88.42355,
+  "reel": null,
+  "area": "Salt Lake Sector 2",
+  "address": "AG 112, AMP Vaisakhi (Baishakhi) Mall, Sector 2, Salt Lake, Kolkata 700091",
+  "type": "Cafe",
+  "cuisines": [
+   "Cafe/Coffee",
+   "Continental"
+  ],
+  "creatorsChoice": false,
+  "excluded": true,
+  "googlePlaceId": "ChIJESEOLmt1AjoRrvMH9hOBZPk"
+ },
+ {
+  "id": 64,
+  "name": "Chitto Babu'r Dokan",
+  "lat": 22.56639,
+  "lng": 88.34935,
+  "reel": "https://www.instagram.com/reel/CZbGD9DIc2O/",
+  "area": "Esplanade",
+  "address": "3, Dacres Lane (Peerless Bhawan, 3, James Hickey Sarani), Esplanade, Kolkata 700069",
+  "type": "Street Food",
+  "cuisines": [
+   "Street Food",
+   "Bengali"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ8-DJGKd3AjoRIzf1UfmCYfE"
+ },
+ {
+  "id": 65,
+  "name": "Club Aeries (was Cloud Social)",
+  "lat": 22.5192,
+  "lng": 88.36145,
+  "reel": "https://www.instagram.com/reel/CZtI2MUKzZ5/",
+  "area": "Gariahat",
+  "address": "145, 6th Floor, Rash Behari Avenue, Spencer's Building, Near Basanti Devi College, Gariahat, Kolkata 700029",
+  "type": "Cafe",
+  "cuisines": [
+   "Continental",
+   "Cafe/Coffee"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJa0Ci8cZ3AjoROCvPR5OMICw"
+ },
+ {
+  "id": 66,
+  "name": "Olio & Sale",
+  "lat": 22.51975,
+  "lng": 88.35825,
+  "reel": "https://www.instagram.com/reel/DfoUS5YhERz/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJXfZfJZt3AjoRTQDvefPmAmg"
+ },
+ {
+  "id": 67,
+  "name": "Pou Chong KIM",
+  "lat": 22.57261,
+  "lng": 88.35582,
+  "reel": "https://www.instagram.com/reel/DflvT0qogfq/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ85Jndq93AjoRo7yCIjbTYAM"
+ },
+ {
+  "id": 68,
+  "name": "Sharma Tea — Salt Lake (Sector 1)",
+  "lat": 22.59483,
+  "lng": 88.418309,
+  "reel": "https://www.instagram.com/reel/CZRft-NIOvB/",
+  "area": "Salt Lake Sector 1",
+  "address": "PS 391 / CF 209, Near Salt Lake Swimming Pool, 391, CF Block, Sector 1, Bidhannagar, Kolkata 700064",
+  "type": "Cafe",
+  "cuisines": [
+   "Cafe/Coffee",
+   "Bakery/Desserts"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJaYGNfOx1AjoRJeLCDzGbbFQ"
+ },
+ {
+  "id": 69,
+  "name": "Sharma Tea — Bhowanipore",
+  "lat": 22.53808,
+  "lng": 88.344,
+  "reel": "https://www.instagram.com/reel/CZRft-NIOvB/",
+  "area": "Bhowanipore",
+  "address": "5C, Sambhunath Pandit Street, Bhowanipore, Kolkata 700025",
+  "type": "Cafe",
+  "cuisines": [
+   "Cafe/Coffee",
+   "Bakery/Desserts"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJDeEbkj93AjoRiBK8EMpcnOU"
+ },
+ {
+  "id": 70,
+  "name": "Taj City Centre New Town — Shamiyana",
+  "lat": 22.62302,
+  "lng": 88.45022,
+  "reel": null,
+  "area": "New Town",
+  "address": "City Centre Newtown, Action Area II D, Plot No. 11/5, Newtown, Rajarhat, Kolkata 700161",
+  "type": "Restaurant",
+  "cuisines": [
+   "North Indian",
+   "Continental"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJdfqxXL-h-DkRqPOeewEJ99A"
+ },
+ {
+  "id": 71,
+  "name": "Weerji Dilli Soya Chaap (was Veerji Malai Chaap Waale)",
+  "lat": 22.59871,
+  "lng": 88.41318,
+  "reel": "https://www.instagram.com/reel/CZQgGqGoLq3/",
+  "area": "Salt Lake Sector 1",
+  "address": "AE-345, 1st Avenue Road, AE Block, Sector 1, Salt Lake, Kolkata 700064",
+  "type": "Street Food",
+  "cuisines": [
+   "Street Food",
+   "North Indian"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJUUUugKd1AjoRsMQyEq-6QIs"
+ },
+ {
+  "id": 72,
+  "name": "Veneto Kitchen & Bar",
+  "lat": 22.50138,
+  "lng": 88.36183,
+  "reel": null,
+  "area": "South City Mall, Jadavpur",
+  "address": "375, 4th Floor, South City Mall, Prince Anwar Shah Road, Jadavpur, Kolkata 700068",
+  "type": "Restaurant",
+  "cuisines": [
+   "Italian"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJz_ayM7dxAjoRQcj8hzm5cBo"
+ },
+ {
+  "id": 73,
+  "name": "XisoKrim",
+  "lat": 22.5023,
+  "lng": 88.35571,
+  "reel": "https://www.instagram.com/reel/CZVnyniIgCM/",
+  "area": "Lake Gardens",
+  "address": "369, Prince Anwar Shah Road, Lake Gardens, Kolkata 700045",
+  "type": "Sweet",
+  "cuisines": [
+   "Bakery/Desserts",
+   "Cafe/Coffee"
+  ],
+  "creatorsChoice": false,
+  "excluded": true,
+  "googlePlaceId": null
+ },
+ {
+  "id": 74,
+  "name": "Bhukkad Gorilla",
+  "lat": 22.525623,
+  "lng": 88.35551,
+  "reel": null,
+  "area": "Hazra, Ballygunge",
+  "address": "22, Pankaj Mullick Sarani (Ritchie Road), Hazra, Ballygunge, Kolkata",
+  "type": "Cloud Kitchen",
+  "cuisines": [
+   "Continental"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJrW6bkAF3AjoRo3v37PdSLMM"
+ },
+ {
+  "id": 75,
+  "name": "Chowology India",
+  "lat": 22.525623,
+  "lng": 88.35551,
+  "reel": null,
+  "area": "Hazra, Ballygunge",
+  "address": "22, Pankaj Mullick Sarani (Ritchie Road), Hazra, Ballygunge, Kolkata",
+  "type": "Cloud Kitchen",
+  "cuisines": [
+   "Continental"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJV9EV-OF3AjoRPWxP6pT3QuM"
+ },
+ {
+  "id": 76,
+  "name": "Foodbay India",
+  "lat": 22.5881,
+  "lng": 88.4082,
+  "reel": null,
+  "area": "Salt Lake Sector 1",
+  "address": "Ground Floor, CII–Suresh Neotia Centre of Excellence for Leadership, Plot 36, Block-DC, City Centre 1, Sector 1, Salt Lake, Bidhannagar, Kolkata 700064",
+  "type": "Cafe",
+  "cuisines": [
+   "Cafe/Coffee",
+   "Bakery/Desserts",
+   "Continental"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJMSOzIMl1AjoRXISww89XrNo"
+ },
+ {
+  "id": 77,
+  "name": "The Hungry Po",
+  "lat": 22.49055,
+  "lng": 88.37144,
+  "reel": null,
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJZV5a4u9xAjoRbrCwERrnaBM"
+ },
+ {
+  "id": 78,
+  "name": "Yoga Bowl",
+  "lat": 22.525623,
+  "lng": 88.35551,
+  "reel": null,
+  "area": "Hazra, Ballygunge",
+  "address": "22, Pankaj Mullick Sarani (Ritchie Road), Hazra, Ballygunge, Kolkata",
+  "type": "Cloud Kitchen",
+  "cuisines": [
+   "Continental"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJUS4xCMR3AjoRPi2W_4QWnjU"
+ },
+ {
+  "id": 79,
+  "name": "Mirabelle",
+  "lat": 22.51536,
+  "lng": 88.36323,
+  "reel": "https://www.instagram.com/reel/DAaZwiLup4M/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJcSkmx9ZxAjoRk1UXxVbbYA4"
+ },
+ {
+  "id": 80,
+  "name": "Deck 88",
+  "lat": 22.5455,
+  "lng": 88.35183,
+  "reel": "https://www.instagram.com/reel/DgHaYhusonK/",
+  "area": "Park Street area",
+  "address": "The Astor Hotel, 15, Shakespeare Sarani, beside Nightingale Hospital, Park Street area, Kolkata 700071",
+  "type": "Cafe",
+  "cuisines": [
+   "Cafe/Coffee",
+   "Italian"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJi2WBFqR2AjoR2v4srr6wW3s"
+ },
+ {
+  "id": 81,
+  "name": "Aranya Baari by Khabarghor",
+  "lat": 22.50311,
+  "lng": 88.36634,
+  "reel": "https://www.instagram.com/reel/DYSJICTpeIT/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJSfeyHudxAjoRx831DQvRaQ8"
+ },
+ {
+  "id": 82,
+  "name": "Marbella's Café",
+  "lat": 22.53842,
+  "lng": 88.352,
+  "reel": "https://www.instagram.com/reel/DR4C0v-EmPG/",
+  "area": "Elgin",
+  "address": "1-3, Wood Burn Rd (Woodburn Park Rd), Sreepally, Elgin, Kolkata 700020",
+  "type": "Cafe",
+  "cuisines": [
+   "Continental",
+   "Italian",
+   "Cafe/Coffee"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJG3w7W993AjoR02u7_guYqmw"
+ },
+ {
+  "id": 83,
+  "name": "Jomidari Bhoj",
+  "lat": 22.58436,
+  "lng": 88.43355,
+  "reel": "https://www.instagram.com/reel/DN430zTDhVd/",
+  "area": "Salt Lake Sector II",
+  "address": "AL-263, AL Block, Sector II, Bidhannagar, Salt Lake, Kolkata 700091",
+  "type": "Restaurant",
+  "cuisines": [
+   "Bengali"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJsSyqbe51AjoRFcHo7Ij7aWg"
+ },
+ {
+  "id": 84,
+  "name": "Pico 2.0",
+  "lat": 22.58114,
+  "lng": 88.4031,
+  "reel": "https://www.instagram.com/reel/De1yKeLT8LF/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": null
+ },
+ {
+  "id": 85,
+  "name": "Afternotes",
+  "lat": 22.57977,
+  "lng": 88.42739,
+  "reel": "https://www.instagram.com/reel/De1yKeLT8LF/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJhwDzFAt1AjoRpY6JyYq0gj0"
+ },
+ {
+  "id": 86,
+  "name": "Tov Brothers",
+  "lat": 22.58809,
+  "lng": 88.40824,
+  "reel": "https://www.instagram.com/reel/De1yKeLT8LF/",
+  "area": "Salt Lake Sector 1",
+  "address": "Ground Floor, CII–Suresh Neotia Centre of Excellence for Leadership, Plot 36, Block-DC, City Centre 1, Sector 1, Salt Lake, Bidhannagar, Kolkata 700064",
+  "type": "Cafe",
+  "cuisines": [
+   "Cafe/Coffee",
+   "Bakery/Desserts",
+   "Continental"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": null
+ },
+ {
+  "id": 87,
+  "name": "Croffee",
+  "lat": 22.53469,
+  "lng": 88.35089,
+  "reel": "https://www.instagram.com/reel/De1yKeLT8LF/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ_49UIQB3AjoRfnkTA2ealkA"
+ },
+ {
+  "id": 88,
+  "name": "OG Brews 2.0",
+  "lat": 22.5168,
+  "lng": 88.36219,
+  "reel": "https://www.instagram.com/reel/De1yKeLT8LF/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ_1LaKRZ3AjoR0OihibLSplE"
+ },
+ {
+  "id": 89,
+  "name": "Ming Chung Restaurant",
+  "lat": 22.62364,
+  "lng": 88.44104,
+  "reel": "https://www.instagram.com/reel/DfyoiNwIpVq/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJtQ4ZMQCf-DkRFRczEHHoyOQ"
+ },
+ {
+  "id": 90,
+  "name": "Nasta",
+  "lat": 22.58165,
+  "lng": 88.39039,
+  "reel": "https://www.instagram.com/reel/DfjLtP3o8at/",
+  "area": "Kankurgachi",
+  "address": "P-16/1, CIT Rd, Scheme 7M, Kankurgachi, Kolkata 700054",
+  "type": "Restaurant",
+  "cuisines": [
+   "Indo-Chinese",
+   "Chinese"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJJZ3Gc252AjoRA_trcOXgyVU"
+ },
+ {
+  "id": 91,
+  "name": "Phoolbagan street stalls (behind VIP Market)",
+  "lat": 22.57541,
+  "lng": 88.39071,
+  "reel": "https://www.instagram.com/reel/CY-ecmEo8WQ/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJmWmf5O13AjoRHISRItV9Eoo"
+ },
+ {
+  "id": 92,
+  "name": "Tram Cafe",
+  "lat": 22.59959,
+  "lng": 88.47146,
+  "reel": "https://www.instagram.com/reel/CZBDQvTojlq/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJF46F5J91AjoR5f79DBVqdTw"
+ },
+ {
+  "id": 93,
+  "name": "The Biryani Inc. (by Vision Foods)",
+  "lat": 22.57385,
+  "lng": 88.43592,
+  "reel": null,
+  "area": "Salt Lake Sector V",
+  "address": "Y18, Street Number 15, EP Block, Sector V, Bidhannagar, Kolkata 700091",
+  "type": "Cafe",
+  "cuisines": [
+   "Continental",
+   "North Indian",
+   "Cafe/Coffee"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": null
+ },
+ {
+  "id": 94,
+  "name": "Dastarkhwan Restaurant and Caterer",
+  "lat": 22.55337,
+  "lng": 88.356854,
+  "reel": null,
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJYZoitJ13AjoRkyUQJNe5ABQ"
+ },
+ {
+  "id": 95,
+  "name": "Jugal's Mishti (Jugals Mishti)",
+  "lat": 22.51766,
+  "lng": 88.35532,
+  "reel": "https://www.instagram.com/reel/CY5c2ZXIRgC/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJxUEy3cZ3AjoRBC3QmwT_HE4"
+ },
+ {
+  "id": 96,
+  "name": "Zeeshan",
+  "lat": 22.541301,
+  "lng": 88.365964,
+  "reel": "https://www.instagram.com/reel/Df19IV3THh0/",
+  "area": "Park Circus",
+  "address": "9/A, Syed Amir Ali Avenue, Park Circus, Ballygunge, Kolkata 700017",
+  "type": "Restaurant",
+  "cuisines": [
+   "Mughlai",
+   "North Indian"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ2bkAkuB2AjoRYMLchFqZWk4"
+ },
+ {
+  "id": 97,
+  "name": "Neuma",
+  "lat": 22.54815,
+  "lng": 88.39917,
+  "reel": "https://www.instagram.com/reel/DfgrKsuziuS/",
+  "area": "Tangra",
+  "address": "24th Floor, JW Marriott Kolkata, 4A, JBS Haldane Avenue, Tangra, Kolkata 700105",
+  "type": "Restaurant",
+  "cuisines": [
+   "Continental",
+   "Italian",
+   "Japanese"
+  ],
+  "creatorsChoice": true,
+  "excluded": false,
+  "googlePlaceId": "ChIJl3ia9IZ3AjoR9W2ibW45QzQ"
+ },
+ {
+  "id": 98,
+  "name": "La Soiree",
+  "lat": 22.540745,
+  "lng": 88.352095,
+  "reel": "https://www.instagram.com/reel/DWBuZQYvrkI/",
+  "area": "Bhowanipore",
+  "address": "Ground Floor, FMC Fortuna, 234/3A, Acharya Jagdish Chandra Bose Road, Sreepally, Bhowanipore, Kolkata 700020",
+  "type": "Restaurant",
+  "cuisines": [
+   "North Indian",
+   "Korean",
+   "Japanese",
+   "Thai",
+   "Chinese",
+   "Italian"
+  ],
+  "creatorsChoice": true,
+  "excluded": false,
+  "googlePlaceId": "ChIJk3P9Z513AjoRfCXzVp9XZSQ"
+ },
+ {
+  "id": 99,
+  "name": "Cove Community Bar",
+  "lat": 22.547262,
+  "lng": 88.35206,
+  "reel": null,
+  "area": "Park Street area",
+  "address": "Flat No. 22, Ground Floor, Harrington Mansion, 8, Ho Chi Minh Sarani, Kankaria Estates, Park Street Area, Kolkata 700071",
+  "type": "Bar",
+  "cuisines": [
+   "North Indian",
+   "Italian",
+   "Chinese",
+   "Japanese",
+   "Bars/Cocktails"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJNSHSWLF3AjoRYWpppbhRMBE"
+ },
+ {
+  "id": 100,
+  "name": "Lunamo",
+  "lat": 22.53443,
+  "lng": 88.35356,
+  "reel": "https://www.instagram.com/reel/Ded_rSUTKyS/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ-TSYWNN3AjoRs5S_YLVdp6A"
+ },
+ {
+  "id": 101,
+  "name": "Savoy Rooftop Cafe",
+  "lat": 22.517,
+  "lng": 88.36155,
+  "reel": "https://www.instagram.com/reel/DZAYjL7SCOT/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJdy94Bfd3AjoRHbOdSJOJb_4"
+ },
+ {
+  "id": 102,
+  "name": "Rever Glasshouse Cafe",
+  "lat": 22.51478,
+  "lng": 88.35164,
+  "reel": "https://www.instagram.com/reel/DUVroqCk8iF/",
+  "area": "Lake Market",
+  "address": "17c, Dr Sarat Banerjee Rd, Lake Market, Kalighat, Kolkata 700029",
+  "type": "Cafe",
+  "cuisines": [
+   "Cafe/Coffee",
+   "Bakery/Desserts"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ00tROABxAjoRYt-ABVB98V4"
+ },
+ {
+  "id": 103,
+  "name": "Eden Courtyard",
+  "lat": 22.577892,
+  "lng": 88.400337,
+  "reel": "https://www.instagram.com/reel/DWTCCBOAat0/",
+  "area": "Kankurgachi",
+  "address": "3rd Floor, Mani Square Mall, 164/1, Maniktala Main Road, Eastern Metropolitan Bypass, Kankurgachi, Kolkata 700054",
+  "type": "Restaurant",
+  "cuisines": [
+   "North Indian",
+   "Italian",
+   "Continental"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ47lqwXd2AjoRpzjMbsdUi1g"
+ },
+ {
+  "id": 104,
+  "name": "Mintelaa, Kasba",
+  "lat": 22.51468,
+  "lng": 88.3929,
+  "reel": "https://www.instagram.com/reel/DV5OYlNgYfk/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJk7WUQoZxAjoRDPr00Vel2Is"
+ },
+ {
+  "id": 105,
+  "name": "Starbucks Reserve Rooftop",
+  "lat": 22.53765,
+  "lng": 88.36506,
+  "reel": "https://www.instagram.com/reel/DYPppIXh3xO/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJsdC43aZ3AjoR2iXIrykH6eU"
+ },
+ {
+  "id": 106,
+  "name": "Loafers Cafe — Salt Lake (City Centre 1)",
+  "lat": 22.588878,
+  "lng": 88.407762,
+  "reel": null,
+  "area": "Salt Lake Sector 1",
+  "address": "Above Caravan Cafe, DC 27/26, 2nd Cross Rd, DC Block, Sector 1, near City Centre 1, Kolkata 700064",
+  "type": "Cafe",
+  "cuisines": [
+   "Cafe/Coffee",
+   "Continental"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJT3TQ82l1AjoRvZZ0qXvg1bw"
+ },
+ {
+  "id": 107,
+  "name": "Loafers Cafe — Southern Avenue (Lake Road)",
+  "lat": 22.51492,
+  "lng": 88.35851,
+  "reel": null,
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": true,
+  "googlePlaceId": "ChIJ2VWKrxVxAjoRQdJiQ5rnHWg"
+ },
+ {
+  "id": 108,
+  "name": "Loafers Cafe — Raajkutir, Kankurgachi",
+  "lat": 22.571717,
+  "lng": 88.402047,
+  "reel": null,
+  "area": "Kankurgachi",
+  "address": "Raajkutir (IHCL SeleQtions), 89C, Narkeldanga Main Road, Kadapara, Phool Bagan, Kankurgachi, Kolkata 700054",
+  "type": "Cafe",
+  "cuisines": [
+   "Cafe/Coffee",
+   "Bakery/Desserts",
+   "Continental",
+   "Italian"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ_WtSICF1AjoRhjZnqgdNLGw"
+ },
+ {
+  "id": 109,
+  "name": "Loafers Cafe — New Town (Ecospace)",
+  "lat": 22.58542,
+  "lng": 88.48899,
+  "reel": null,
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": null
+ },
+ {
+  "id": 110,
+  "name": "Roastery Coffee House",
+  "lat": 22.518293,
+  "lng": 88.362775,
+  "reel": null,
+  "area": "Hindustan Park",
+  "address": "70B, Inside South India Club, Golpark, Hindustan Park, Gariahat, Kolkata 700029",
+  "type": "Cafe",
+  "cuisines": [
+   "Cafe/Coffee",
+   "Continental",
+   "Italian"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJi2cdNnx3AjoRoU2gxBbQ04k"
+ },
+ {
+  "id": 111,
+  "name": "Café Offbeat Up There",
+  "lat": 22.53315,
+  "lng": 88.39574,
+  "reel": "https://www.instagram.com/reel/DW6gtZBE-Rq/",
+  "area": "Topsia",
+  "address": "36/F, Offbeat CCU, Topsia Road, Topsia, Kolkata 700039",
+  "type": "Cafe",
+  "cuisines": [
+   "Continental",
+   "Chinese",
+   "North Indian",
+   "Bars/Cocktails"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJzbZASkR3AjoRM19VPjYM7E8"
+ },
+ {
+  "id": 112,
+  "name": "Sienna",
+  "lat": 22.51766,
+  "lng": 88.36291,
+  "reel": null,
+  "area": "Hindustan Park",
+  "address": "70B, Inside South India Club, Golpark, Hindustan Park, Gariahat, Kolkata 700029",
+  "type": "Cafe",
+  "cuisines": [
+   "Cafe/Coffee",
+   "Continental",
+   "Italian"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJa0yBX9V2AjoR-8f-lO59JZk"
+ },
+ {
+  "id": 113,
+  "name": "The Serra Rooftop Café",
+  "lat": 22.573394,
+  "lng": 88.430984,
+  "reel": null,
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJO_36tEN1AjoRkXHxGR36KVo"
+ },
+ {
+  "id": 114,
+  "name": "Ottimo Cucina Italiana",
+  "lat": 22.545841,
+  "lng": 88.397611,
+  "reel": "https://www.instagram.com/reel/Cl8u6fwObZS/",
+  "area": "Tangra",
+  "address": "ITC Royal Bengal, 1, JBS Haldane Avenue, Tangra, Kolkata 700105",
+  "type": "Restaurant",
+  "cuisines": [
+   "Italian"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJF7y9Z9V3AjoRv4viDCnqEdk"
+ },
+ {
+  "id": 115,
+  "name": "AltAir – Capella",
+  "lat": 22.576962,
+  "lng": 88.428005,
+  "reel": "https://www.instagram.com/reel/DPhC-69Dxzq/",
+  "area": "Salt Lake Sector V",
+  "address": "20th Floor, Ambuja Neotia EcoCentre, EM-4, Street No. 13, EM Block, Sector V, Bidhannagar, Kolkata 700091",
+  "type": "Bar",
+  "cuisines": [
+   "Continental",
+   "Italian",
+   "North Indian",
+   "Bars/Cocktails"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJCw1JnKh1AjoR8XzGl-YA_tw"
+ },
+ {
+  "id": 116,
+  "name": "HASHTAG",
+  "lat": 22.545037,
+  "lng": 88.34799,
+  "reel": "https://www.instagram.com/reel/DfSM2YYSRT0/",
+  "area": "Chowringhee",
+  "address": "7th Floor, 50, Chowringhee Road, Elgin, Kolkata 700071",
+  "type": "Restaurant",
+  "cuisines": [
+   "Continental",
+   "Italian",
+   "Japanese"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJFaQwfwB3AjoRVyEZB3SSq1w"
+ },
+ {
+  "id": 117,
+  "name": "ELOISE – The Bistro",
+  "lat": 22.51708,
+  "lng": 88.3527,
+  "reel": "https://www.instagram.com/reel/DfSM2YYSRT0/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJo8_Y6BJxAjoRuWeO_JnzmkY"
+ },
+ {
+  "id": 118,
+  "name": "Casa Miami by Pepper Town",
+  "lat": 22.585987,
+  "lng": 88.486978,
+  "reel": "https://www.instagram.com/reel/DfSM2YYSRT0/",
+  "area": "New Town",
+  "address": "Premises 24-0372, Unit R-6, Plot IIF/4, 1st Floor, The Retail Block, Mani Casadona, Street Number 372, Action Area I, IIF, New Town, Kolkata 700160",
+  "type": "Cafe",
+  "cuisines": [
+   "Chinese",
+   "Indo-Chinese",
+   "Italian",
+   "North Indian"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJKzYnEsQLAjoRpryZPFENSpk"
+ },
+ {
+  "id": 119,
+  "name": "Art Rickshaw",
+  "lat": 22.517649,
+  "lng": 88.363123,
+  "reel": "https://www.instagram.com/reel/DfSM2YYSRT0/",
+  "area": "Hindustan Park",
+  "address": "62/3, Hindustan Park Rd, Golpark, Hindustan Park, Gariahat, Kolkata 700029",
+  "type": "Cafe",
+  "cuisines": [
+   "Continental",
+   "Cafe/Coffee"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJR9_DXdV2AjoR_TxyE1O8z64"
+ },
+ {
+  "id": 120,
+  "name": "The Daily",
+  "lat": 22.515996,
+  "lng": 88.35187,
+  "reel": "https://www.instagram.com/reel/DfSM2YYSRT0/",
+  "area": "Lake Market",
+  "address": "5, Satyen Dutta Road, Lake Market, Kalighat, Deshapriya Park, Kolkata 700029",
+  "type": "Cafe",
+  "cuisines": [
+   "Italian",
+   "Continental"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJbTBs2fpxAjoRc0xu2z9rimk"
+ },
+ {
+  "id": 121,
+  "name": "Kulture Specialty Coffee & Bistro",
+  "lat": 22.55506,
+  "lng": 88.35072,
+  "reel": "https://www.instagram.com/reel/DN7VoFOAQI6/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ_9We5Bx3AjoRHvEJ__mnDI4"
+ },
+ {
+  "id": 122,
+  "name": "Agra Chaat (Mukesh Sharma)",
+  "lat": 22.58809,
+  "lng": 88.40824,
+  "reel": "https://www.instagram.com/reel/CZgIhkDI_fp/",
+  "area": "Salt Lake Sector 1",
+  "address": "Ground Floor, CII–Suresh Neotia Centre of Excellence for Leadership, Plot 36, Block-DC, City Centre 1, Sector 1, Salt Lake, Bidhannagar, Kolkata 700064",
+  "type": "Cafe",
+  "cuisines": [
+   "Cafe/Coffee",
+   "Bakery/Desserts",
+   "Continental"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": null
+ },
+ {
+  "id": 123,
+  "name": "Big Bao Express",
+  "lat": 22.51641809,
+  "lng": 88.34905496,
+  "reel": "https://www.instagram.com/reel/DgMdHqshuSx/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJjUVS_i53AjoR5SvFAQT6md0"
+ },
+ {
+  "id": 124,
+  "name": "Chinatown Eatery",
+  "lat": 22.62415,
+  "lng": 88.44002,
+  "reel": "https://www.instagram.com/reel/DgHQ6rXhKXw/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJj7GbyL2f-DkR6uaKNJmRaCA"
+ },
+ {
+  "id": 125,
+  "name": "Egg Cheese Roast stall",
+  "lat": 22.51923,
+  "lng": 88.37697,
+  "reel": "https://www.instagram.com/reel/CZdsBHYIu4Q/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": null
+ },
+ {
+  "id": 126,
+  "name": "Litti Chokha stall",
+  "lat": 22.57721,
+  "lng": 88.38986,
+  "reel": "https://www.instagram.com/reel/CY_bIqCoKiT/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": null
+ },
+ {
+  "id": 127,
+  "name": "Mixed Fruit Puchka stall",
+  "lat": 22.51392,
+  "lng": 88.35931,
+  "reel": "https://www.instagram.com/reel/CZjU_bAhxo-/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": null
+ },
+ {
+  "id": 128,
+  "name": "Samosa Chaat stall",
+  "lat": 22.54471,
+  "lng": 88.34607,
+  "reel": "https://www.instagram.com/reel/CZYWwTNIotI/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": null
+ },
+ {
+  "id": 129,
+  "name": "Swadikha Soi 5",
+  "lat": 22.50148,
+  "lng": 88.36178,
+  "reel": "https://www.instagram.com/reel/Df1NaZLBWN_/",
+  "area": "South City Mall, Jadavpur",
+  "address": "375, 4th Floor, South City Mall, Prince Anwar Shah Road, Jadavpur, Kolkata 700068",
+  "type": "Restaurant",
+  "cuisines": [
+   "Italian"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJYaS2LY5xAjoRF9sRvMUbY7A"
+ },
+ {
+  "id": 130,
+  "name": "The Hungry Express — Food on Wheels",
+  "lat": 22.58764,
+  "lng": 88.49171,
+  "reel": "https://www.instagram.com/reel/DgCDBgHISZz/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": null
+ },
+ {
+  "id": 131,
+  "name": "Chaat vendor — in front of Calcutta High Court",
+  "lat": 22.5682,
+  "lng": 88.34343,
+  "reel": "https://www.instagram.com/reel/CZUJ0yuoTVN/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJD4ju4aF3AjoRKQlBoTrdoDs"
+ },
+ {
+  "id": 132,
+  "name": "Hippie Haven Café",
+  "lat": 22.55813,
+  "lng": 88.35391,
+  "reel": "https://www.instagram.com/reel/DABK7OkSmKD/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": null
+ },
+ {
+  "id": 133,
+  "name": "Milloh Cafe",
+  "lat": 22.573361,
+  "lng": 88.43497,
+  "reel": "https://www.instagram.com/reel/DNcgCHfh7qp/",
+  "area": "Salt Lake Sector V",
+  "address": "Y18, Street Number 15, EP Block, Sector V, Bidhannagar, Kolkata 700091",
+  "type": "Cafe",
+  "cuisines": [
+   "Continental",
+   "North Indian",
+   "Cafe/Coffee"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJA1HaNZN1AjoRh-OYAzuTNIY"
+ },
+ {
+  "id": 134,
+  "name": "Dhruba's Taste & Bud",
+  "lat": 22.60334,
+  "lng": 88.37153,
+  "reel": "https://www.instagram.com/reel/DKM0at5ztqf/",
+  "area": "Bagbazar",
+  "address": "57/C, Bagbazar St, Baghbazar, Kolkata, West Bengal 700003",
+  "type": "Restaurant",
+  "cuisines": [
+   "Bengali"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": null
+ },
+ {
+  "id": 135,
+  "name": "Dawat E Kashmir",
+  "lat": 22.621314,
+  "lng": 88.464828,
+  "reel": "https://www.instagram.com/reel/C9zjMk5Seyf/",
+  "area": "New Town",
+  "address": "1st Floor, South Building, ASR 130, Astra Towers, Action Area I, 2C, New Town, Kolkata 700161",
+  "type": "Restaurant",
+  "cuisines": [
+   "North Indian",
+   "Mughlai"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": null
+ },
+ {
+  "id": 136,
+  "name": "Two Hands Café",
+  "lat": 22.52681,
+  "lng": 88.36878,
+  "reel": "https://www.instagram.com/reel/DfFOvsPz7jh/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ0-jbZAB3AjoRL2wM1viRS7I"
+ },
+ {
+  "id": 137,
+  "name": "Amai",
+  "lat": 22.50403,
+  "lng": 88.36383,
+  "reel": "https://www.instagram.com/reel/DeJAk0bB0zr/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJl_otkM5xAjoRdYoRe_wuYJQ"
+ },
+ {
+  "id": 138,
+  "name": "Evabrew",
+  "lat": 22.514565,
+  "lng": 88.351951,
+  "reel": "https://www.instagram.com/reel/DNNDqR_SOkx/",
+  "area": "Lake Market",
+  "address": "17c, Dr Sarat Banerjee Rd, Lake Market, Kalighat, Kolkata 700029",
+  "type": "Cafe",
+  "cuisines": [
+   "Cafe/Coffee",
+   "Bakery/Desserts"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ13luqQtxAjoR_sZM5kkn1GQ"
+ },
+ {
+  "id": 139,
+  "name": "Dhiren Cabin",
+  "lat": 22.596813,
+  "lng": 88.361819,
+  "reel": "https://www.instagram.com/reel/C1lcxyEro4X/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJhbc6Ms13AjoRP_9DNFx9oM0"
+ },
+ {
+  "id": 140,
+  "name": "Naba Malancha Restaurant",
+  "lat": 22.594672,
+  "lng": 88.370401,
+  "reel": "https://www.instagram.com/reel/C1lcxyEro4X/",
+  "area": "Sovabazar",
+  "address": "100, Shri Aurobindo Sarani Rd, Sovabazar, Darjipara, Kolkata 700005",
+  "type": "Restaurant",
+  "cuisines": [
+   "North Indian",
+   "Chinese",
+   "Indo-Chinese"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJGTmc2TB2AjoRCWHpwHpfjzs"
+ },
+ {
+  "id": 141,
+  "name": "Purbani Restaurant",
+  "lat": 22.519135,
+  "lng": 88.36492,
+  "reel": "https://www.instagram.com/reel/C1lcxyEro4X/",
+  "area": "Gariahat",
+  "address": "210/1A & B, Rash Behari Ave, Gariahat, Kolkata 700029",
+  "type": "Restaurant",
+  "cuisines": [
+   "North Indian",
+   "Mughlai",
+   "Indo-Chinese"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ12f9B9V2AjoRl7aXqrEMdoU"
+ },
+ {
+  "id": 142,
+  "name": "Guest Snacks Bar",
+  "lat": 22.572703,
+  "lng": 88.366569,
+  "reel": "https://www.instagram.com/reel/C1lcxyEro4X/",
+  "area": "College Street",
+  "address": "32, Surya Sen St, College Square / College Street, Kolkata 700009",
+  "type": "Restaurant",
+  "cuisines": [
+   "North Indian",
+   "Mughlai"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJI0oUzVN2AjoRO0cLVORaEZo"
+ },
+ {
+  "id": 143,
+  "name": "Oriental Restaurant",
+  "lat": 22.59237,
+  "lng": 88.360226,
+  "reel": "https://www.instagram.com/reel/C1lcxyEro4X/",
+  "area": "Ahiritola",
+  "address": "365, Rabindra Sarani, Notun Bazar, Ahiritola, Beniatola, Kolkata 700006",
+  "type": "Restaurant",
+  "cuisines": [
+   "Mughlai",
+   "Bengali"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJXzMmost3AjoRqxQ7nM77F2g"
+ },
+ {
+  "id": 144,
+  "name": "Niranjan Agar",
+  "lat": 22.58782,
+  "lng": 88.36314,
+  "reel": "https://www.instagram.com/reel/C1lcxyEro4X/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ68amUrV3AjoRtSnwF8sNyDg"
+ },
+ {
+  "id": 145,
+  "name": "Artsy Coffee & Culture",
+  "lat": 22.54048,
+  "lng": 88.35392,
+  "reel": null,
+  "area": "Minto Park, Bhowanipore",
+  "address": "Ground Floor, 230/B, Acharya Jagdish Chandra Bose Rd, Minto Park, Sreepally, Bhowanipore, Kolkata 700020",
+  "type": "Cafe",
+  "cuisines": [
+   "Continental",
+   "North Indian",
+   "Bengali",
+   "Cafe/Coffee"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ2UiRFhh3AjoRY7w4kTBLB3E"
+ },
+ {
+  "id": 146,
+  "name": "8th Day Café & Bakery",
+  "lat": 22.54246,
+  "lng": 88.36096,
+  "reel": null,
+  "area": "Park Circus / Elgin",
+  "address": "Arcadia, 6, Acharya Jagdish Chandra Bose Rd, West Range, Mullick Bazar, Park Circus Area, Elgin, Kolkata 700017",
+  "type": "Cafe",
+  "cuisines": [
+   "Continental",
+   "Cafe/Coffee",
+   "Bakery/Desserts"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJmTPYrx93AjoR5hvXvrgavTY"
+ },
+ {
+  "id": 147,
+  "name": "Glenburn Café",
+  "lat": 22.550062,
+  "lng": 88.349768,
+  "reel": null,
+  "area": "Park Street area",
+  "address": "Kanak Towers, 7A, Russell Street (Anandilal Poddar Sarani), Park Street area, Kolkata 700071",
+  "type": "Restaurant",
+  "cuisines": [
+   "Continental",
+   "North Indian"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ5X-7O6B3AjoRoGqnUjXDjR4"
+ },
+ {
+  "id": 148,
+  "name": "Craft Coffee Experience Centre",
+  "lat": 22.532632,
+  "lng": 88.365783,
+  "reel": null,
+  "area": "Ballygunge",
+  "address": "26, Ballygunge Park Rd, Ballygunge Park, Ballygunge, Kolkata 700019",
+  "type": "Cafe",
+  "cuisines": [
+   "Cafe/Coffee",
+   "Italian",
+   "Continental"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJRwTd5sp3AjoRgTV928OSCn4"
+ },
+ {
+  "id": 149,
+  "name": "Marbella's Café — Hindustan Park",
+  "lat": 22.51793,
+  "lng": 88.36454,
+  "reel": "https://www.instagram.com/reel/DgNZmRjTwzL/",
+  "area": "Hindustan Park",
+  "address": "62/3, Hindustan Park Rd, Golpark, Hindustan Park, Gariahat, Kolkata 700029",
+  "type": "Cafe",
+  "cuisines": [
+   "Continental",
+   "Cafe/Coffee"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ3Vr638h3AjoRqjOZGqQl3iA"
+ },
+ {
+  "id": 150,
+  "name": "Elgin Roastery",
+  "lat": 22.53799,
+  "lng": 88.34729,
+  "reel": "https://www.instagram.com/reel/C9mxtCsyKR5/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ9Va_39t3AjoRbY7CpeBb_jI"
+ },
+ {
+  "id": 151,
+  "name": "Sufia Restaurant",
+  "lat": 22.577242,
+  "lng": 88.355984,
+  "reel": "https://www.instagram.com/reel/DUIbD2tifu_/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ_VC_t7F3AjoRJuRFnmIBMaM"
+ },
+ {
+  "id": 152,
+  "name": "Pepe Rosa",
+  "lat": 22.547262,
+  "lng": 88.352255,
+  "reel": "https://www.instagram.com/reel/DZaiXJVBCQK/",
+  "area": "Park Street area",
+  "address": "Flat No. 22, Ground Floor, Harrington Mansion, 8, Ho Chi Minh Sarani, Kankaria Estates, Park Street Area, Kolkata 700071",
+  "type": "Bar",
+  "cuisines": [
+   "North Indian",
+   "Italian",
+   "Chinese",
+   "Japanese",
+   "Bars/Cocktails"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJu-37n9x3AjoRgXPc-01n28k"
+ },
+ {
+  "id": 153,
+  "name": "Art Cafe",
+  "lat": 22.514565,
+  "lng": 88.351951,
+  "reel": "https://www.instagram.com/reel/DIoQv9PzHVz/",
+  "area": "Lake Market",
+  "address": "17c, Dr Sarat Banerjee Rd, Lake Market, Kalighat, Kolkata 700029",
+  "type": "Cafe",
+  "cuisines": [
+   "Cafe/Coffee",
+   "Bakery/Desserts"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ103ZXPBxAjoRJutd9oniceo"
+ },
+ {
+  "id": 154,
+  "name": "AMPM (AM PM)",
+  "lat": 22.551002,
+  "lng": 88.35392,
+  "reel": "https://www.instagram.com/reel/DgDFylKSVvo/",
+  "area": "Park Street",
+  "address": "1st Floor, Park Center, 24 Park Street, Kolkata 700016",
+  "type": "Bar",
+  "cuisines": [
+   "Bars/Cocktails"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJN70UbO93AjoRoAuUqDjaXVY"
+ },
+ {
+  "id": 155,
+  "name": "Vietnom",
+  "lat": 22.546092,
+  "lng": 88.35006,
+  "reel": "https://www.instagram.com/reel/DeTamOFpDHN/",
+  "area": "Park Street area",
+  "address": "The Kenilworth Hotel, 1 & 2, Little Russel Street, Kankaria Estates, Park Street area, Kolkata 700071",
+  "type": "Restaurant",
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJYx1hf4B3AjoR9Y4c80QDTik"
+ },
+ {
+  "id": 156,
+  "name": "Ozora",
+  "lat": 22.515085,
+  "lng": 88.39306,
+  "reel": "https://www.instagram.com/reel/DMpFWBhTo-J/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJCbjf7lJxAjoRskv1RgAXlAU"
+ },
+ {
+  "id": 157,
+  "name": "Thakali By Momo I Am",
+  "lat": 22.51468,
+  "lng": 88.35158,
+  "reel": "https://www.instagram.com/reel/DfPPgjmzG9S/",
+  "area": "Lake Market",
+  "address": "17c, Dr Sarat Banerjee Rd, Lake Market, Kalighat, Kolkata 700029",
+  "type": "Cafe",
+  "cuisines": [
+   "Cafe/Coffee",
+   "Bakery/Desserts"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJC6ICSABxAjoR7qUxy0XUd8Y"
+ },
+ {
+  "id": 158,
+  "name": "Cafe De Rois",
+  "lat": 22.53178,
+  "lng": 88.35168,
+  "reel": "https://www.instagram.com/reel/Dfj2hRxgeBj/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJV1hJp1B3AjoRY17SY9ANbsI"
+ },
+ {
+  "id": 159,
+  "name": "Maheshwara – Taste of South",
+  "lat": 22.56919,
+  "lng": 88.35272,
+  "reel": "https://www.instagram.com/reel/DgRhiPGoAVK/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [
+   "South Indian"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJmTZRIoR3AjoRzu-SZ0ALTuA"
+ },
+ {
+  "id": 160,
+  "name": "MAD Burgers",
+  "lat": 22.51869,
+  "lng": 88.3518,
+  "reel": "https://www.instagram.com/reel/DfY55MOBndu/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJERWPjqR3AjoRCq8tOASYcm4"
+ },
+ {
+  "id": 161,
+  "name": "Cafe Diora",
+  "lat": 22.54543,
+  "lng": 88.35364,
+  "reel": "https://www.instagram.com/reel/DTR6zsbgZj2/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ08TiYN53AjoRyDS9d7akxtc"
+ },
+ {
+  "id": 162,
+  "name": "Babylon (Babylon Lounge)",
+  "lat": 22.599915,
+  "lng": 88.415851,
+  "reel": "https://www.instagram.com/reel/DTuJjT9Enlg/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJubYvTP51AjoRzxk9sZoEYew"
+ },
+ {
+  "id": 163,
+  "name": "Calcutta Bakery Cafe",
+  "lat": 22.594188,
+  "lng": 88.405717,
+  "reel": "https://www.instagram.com/reel/DUYS0mnjJyM/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ2ffIVLl1AjoRFJATSTRqnJg"
+ },
+ {
+  "id": 164,
+  "name": "Pepper Town",
+  "lat": 22.59256,
+  "lng": 88.40116,
+  "reel": "https://www.instagram.com/reel/DHQaQ99T1pX/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJR8A9e0h1AjoRqiycnuFJuEY"
+ },
+ {
+  "id": 165,
+  "name": "New Labong Cafe and Steakhouse",
+  "lat": 22.589725,
+  "lng": 88.399536,
+  "reel": null,
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ44uuIQd3AjoRKv24kXJm6KQ"
+ },
+ {
+  "id": 166,
+  "name": "Craft Coffee Experience Centre — Sector 3",
+  "lat": 22.583463,
+  "lng": 88.412932,
+  "reel": "https://www.instagram.com/reel/DIjUjZ_SxFI/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ3UBILEd1AjoRL6TglfSAQ38"
+ },
+ {
+  "id": 167,
+  "name": "Craft Coffee — City Centre 1",
+  "lat": 22.58682,
+  "lng": 88.40701,
+  "reel": null,
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ_4L946h1AjoRkg-HRnE3EGU"
+ },
+ {
+  "id": 168,
+  "name": "Jugnu Cafe",
+  "lat": 22.585947,
+  "lng": 88.407373,
+  "reel": "https://www.instagram.com/reel/C0BaSHlrNNQ/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ4w0-zkp1AjoRiieFR5OFNQg"
+ },
+ {
+  "id": 169,
+  "name": "Kaafila Restaurant",
+  "lat": 22.588024,
+  "lng": 88.408485,
+  "reel": "https://www.instagram.com/reel/DGLJEmbJPRF/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJi_Mdh911AjoR0lBtvN9mKlM"
+ },
+ {
+  "id": 170,
+  "name": "Sapodilla",
+  "lat": 22.589248,
+  "lng": 88.41114,
+  "reel": "https://www.instagram.com/reel/DeONQKPpPgd/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJV1rfQA11AjoRpMiWgiDidwQ"
+ },
+ {
+  "id": 171,
+  "name": "The Country House Cafe — Salt Lake",
+  "lat": 22.59396,
+  "lng": 88.409878,
+  "reel": "https://www.instagram.com/reel/DZScCJEzJT5/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJsa29SCp1AjoR6wxRF-ARgNI"
+ },
+ {
+  "id": 172,
+  "name": "The Royal Jharokha",
+  "lat": 22.598093,
+  "lng": 88.417099,
+  "reel": "https://www.instagram.com/reel/DROsWT1ksmt/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJA-MnCAB1AjoRKKxErL2N82Q"
+ },
+ {
+  "id": 173,
+  "name": "Scarlet Cafe (Scarlet by Aauris)",
+  "lat": 22.51527,
+  "lng": 88.35812,
+  "reel": "https://www.instagram.com/reel/DgM3KuTivPW/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ-a_K6ihxAjoR_qNnBJYhW9U"
+ },
+ {
+  "id": 174,
+  "name": "NOMO",
+  "lat": 22.5919194,
+  "lng": 88.409485,
+  "reel": null,
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJQTvlJuN1AjoRpMsQdRqneOo"
+ },
+ {
+  "id": 175,
+  "name": "Clay & Clove",
+  "lat": 22.5876407,
+  "lng": 88.4288779,
+  "reel": null,
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJwb_f1E51AjoRjzQoJ5pIBAg"
+ },
+ {
+  "id": 176,
+  "name": "Cafe Avaia",
+  "lat": 22.54161,
+  "lng": 88.36319,
+  "reel": "https://www.instagram.com/reel/Dgc2EYjyoiJ/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJkZ2FFeJ3AjoRwLaGOjBG_H0"
+ },
+ {
+  "id": 177,
+  "name": "Cocoa Bakery",
+  "lat": 22.586497,
+  "lng": 88.403372,
+  "reel": "https://www.instagram.com/reel/C6YhAr4qN1h/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJdYvQ3OF1AjoRgeVqz92ddU0"
+ },
+ {
+  "id": 178,
+  "name": "AKIRA",
+  "lat": 22.5023364,
+  "lng": 88.3852304,
+  "reel": "https://www.instagram.com/reel/Dfnft7lTyIN/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ4wXHt51xAjoRW4QlRRcHIiU"
+ },
+ {
+  "id": 179,
+  "name": "Cosy Locus Cafe",
+  "lat": 22.54144,
+  "lng": 88.34804,
+  "reel": "https://www.instagram.com/reel/DebKo05zMlw/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJy_ibWgB3AjoRN2QHz8ghzRo"
+ },
+ {
+  "id": 180,
+  "name": "Mezban Restaurant & Caterer",
+  "lat": 22.553524,
+  "lng": 88.356759,
+  "reel": "https://www.instagram.com/reel/DfXRyG8zJLC/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ7Xi46gR3AjoRtxFAeAdkfu0"
+ },
+ {
+  "id": 181,
+  "name": "Jenzura",
+  "lat": 22.533992,
+  "lng": 88.3505319,
+  "reel": "https://www.instagram.com/reel/DO3sqD7Ezyf/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJcUhMH993AjoRcDpn-NV-3lA"
+ },
+ {
+  "id": 182,
+  "name": "Riwaayat Restaurant & Caterer",
+  "lat": 22.54294,
+  "lng": 88.36512,
+  "reel": "https://www.instagram.com/reel/DgGrdTQCKPS/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJbbadRwB3AjoR8q8mWCyFuIE"
+ },
+ {
+  "id": 183,
+  "name": "Silvora",
+  "lat": 22.55298,
+  "lng": 88.35473,
+  "reel": "https://www.instagram.com/reel/DgrTqyzhIVt/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJX4z0BwB3AjoRro9txeFMRSU"
+ },
+ {
+  "id": 184,
+  "name": "Sakuya",
+  "lat": 22.58054,
+  "lng": 88.47276,
+  "reel": null,
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJ61aTX_91AjoRxs87RFsTzUg"
+ },
+ {
+  "id": 185,
+  "name": "Wasabee",
+  "lat": 22.502446,
+  "lng": 88.383262,
+  "reel": null,
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJVZXv5FlxAjoRRh5UNs4EARc"
+ },
+ {
+  "id": 186,
+  "name": "Babumoshai",
+  "lat": 22.61565,
+  "lng": 88.41241,
+  "reel": "https://www.instagram.com/reel/DeOOmxuz9rE/",
+  "area": null,
+  "address": null,
+  "type": null,
+  "cuisines": [],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJn8OaE_91AjoRyDfISA18bC0"
+ },
+ {
+  "id": 187,
+  "name": "SHIO Calcutta",
+  "lat": 22.5013,
+  "lng": 88.36283,
+  "reel": "https://www.instagram.com/reel/DdTq0YXBpd5/",
+  "area": "South City Mall, Jadavpur",
+  "address": "375, 4th Floor, South City Mall, Prince Anwar Shah Road, Jadavpur, Kolkata 700068",
+  "type": "Restaurant",
+  "cuisines": [
+   "Italian"
+  ],
+  "creatorsChoice": false,
+  "excluded": false,
+  "googlePlaceId": "ChIJJYIAfABxAjoRCuGkw5nTVO0"
+ }
+]

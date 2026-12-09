@@ -1,0 +1,11 @@
+# CravePing Supabase project.
+# Project URL: https://bnqusyqyiwycpgflifwx.supabase.co
+project_id = "bnqusyqyiwycpgflifwx"
+
+# Photo proxy is public on purpose: guests browse curated places (with
+# photos) before logging in, so it cannot require a user JWT. It only
+# ever returns Google Places photo metadata for a validated Place ID /
+# name+coordinates, the Google key stays in Supabase secrets, and the
+# function rate-limits per IP. Keep a Google Cloud budget alert on.
+[functions.photo-proxy]
+verify_jwt = false
