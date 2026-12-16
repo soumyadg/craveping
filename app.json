@@ -19,7 +19,7 @@
         "NSLocationWhenInUseUsageDescription": "Allow CravePing to show places nearest you and routes past your saved places."
       },
       "usesAppleSignIn": true,
-      "buildNumber": "1",
+      "buildNumber": "2",
       "privacyManifests": {
         "NSPrivacyTracking": false,
         "NSPrivacyTrackingDomains": [],

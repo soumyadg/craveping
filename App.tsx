@@ -152,7 +152,7 @@ WebBrowser.maybeCompleteAuthSession();
 // device offers (Google TTS voices on Android, enhanced Veena/Rishi
 // on iOS) instead of the robotic default.
 let navVoiceId: string | undefined;
-Speech.getAvailableVoicesAsync().then((voices) => {
+const navVoiceReady = Speech.getAvailableVoicesAsync().then((voices) => {
   const score = (v: { identifier: string; name: string; language: string; quality?: string }) => {
     let n = 0;
     const lang = (v.language || '').toLowerCase();
@@ -160,10 +160,11 @@ Speech.getAvailableVoicesAsync().then((voices) => {
     if (lang.startsWith('en-in')) n += 40;
     else if (lang.startsWith('en-gb')) n += 20;
     else if (lang.startsWith('en')) n += 10;
-    if (v.quality === 'Enhanced') n += 15;
-    if (id.includes('network') || id.includes('enhanced') || id.includes('premium')) n += 15;
+    if (v.quality === 'Enhanced') n += 35;
+    if (id.includes('premium')) n += 45;
+    if (id.includes('network') || id.includes('enhanced')) n += 30;
     if (id.includes('veena') || id.includes('rishi') || id.includes('heera')) n += 10;
-    if (id.includes('compact') || id.includes('eloquence')) n -= 20;
+    if (id.includes('compact') || id.includes('eloquence') || id.includes('default')) n -= 60;
     return n;
   };
   const best = [...voices].sort((a, b) => score(b) - score(a))[0];
@@ -172,7 +173,12 @@ Speech.getAvailableVoicesAsync().then((voices) => {
 
 function speakNav(text: string) {
   Speech.stop();
-  Speech.speak(text, { voice: navVoiceId, language: 'en-IN', rate: 0.98, pitch: 1.0 });
+  navVoiceReady.finally(() => {
+    Speech.speak(text, {
+      voice: navVoiceId, language: 'en-IN', rate: 0.92, pitch: 0.96,
+      useApplicationAudioSession: false,
+    });
+  });
 }
 
 // Route + detour backend (Supabase Edge Function `route-proxy`; the
@@ -202,6 +208,8 @@ const PINS_KEY = 'craveping.pins.v1';
 const INTRO_KEY = 'craveping.intro.v1';
 const THEME_KEY = 'craveping.theme.v1';
 const RADIUS_KEY = 'craveping.alertRadius.v1';
+const ALERTS_KEY = 'craveping.alerts.v1';
+const ARMED_KEY = 'craveping.armedPlaces.v1';
 
 // Canonical food types, in chip order (see lib/classify.ts).
 const CUISINES = ['Bakery/Desserts','Bars/Cocktails','Bengali','Cafe/Coffee','Chinese','Continental','Greek/Mediterranean','Indo-Chinese','Italian','Japanese','Korean','Mughlai','North Indian','South Indian','Street Food','Thai'];
@@ -299,7 +307,7 @@ const MAP_STYLE_NO_POI = [
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
-    shouldPlaySound: false, shouldSetBadge: false, shouldShowBanner: true, shouldShowList: true,
+    shouldPlaySound: true, shouldSetBadge: false, shouldShowBanner: true, shouldShowList: true,
   }),
 });
 
@@ -309,13 +317,21 @@ TaskManager.defineTask(GEOFENCE_TASK, async ({ data, error }: any) => {
   if (error || !data) return;
   const { eventType, region } = data;
   if (eventType !== Location.GeofencingEventType.Enter) return;
-  const place = PLACES.find((p) => String(p.id) === String(region?.identifier));
+  let place: { name: string; reel: string | null; id?: number } | undefined =
+    PLACES.find((p) => String(p.id) === String(region?.identifier));
+  if (!place) {
+    try {
+      const raw = await AsyncStorage.getItem(ARMED_KEY);
+      const armed = raw ? JSON.parse(raw) : {};
+      place = armed[String(region?.identifier)];
+    } catch { place = undefined; }
+  }
   if (!place) return;
   await Notifications.scheduleNotificationAsync({
     content: {
       title: 'CravePing',
       body: `${place.name} is nearby — you're passing it soon.${place.reel ? ' Tap to watch the reel.' : ''}`,
-      data: { reel: place.reel, placeId: place.id },
+      data: { reel: place.reel, placeId: place.id ?? region?.identifier },
     },
     trigger: null,
   });
@@ -1096,13 +1112,15 @@ export default function App() {
   useEffect(() => {
     (async () => {
       try {
-        const [a, p, seen, savedTheme, savedRadius] = await Promise.all([
+        const [a, p, seen, savedTheme, savedRadius, savedAlerts] = await Promise.all([
           AsyncStorage.getItem(AUTH_KEY), AsyncStorage.getItem(PINS_KEY),
-          AsyncStorage.getItem(INTRO_KEY), AsyncStorage.getItem(THEME_KEY), AsyncStorage.getItem(RADIUS_KEY)]);
+          AsyncStorage.getItem(INTRO_KEY), AsyncStorage.getItem(THEME_KEY), AsyncStorage.getItem(RADIUS_KEY),
+          AsyncStorage.getItem(ALERTS_KEY)]);
         if (savedTheme === 'light' || savedTheme === 'dark') applyTheme(savedTheme);
         if (savedRadius && [500, 1000, 1500].includes(Number(savedRadius))) setAlertRadius(Number(savedRadius));
         if (a) setAuth(JSON.parse(a));
         if (p) setPins(JSON.parse(p));
+        if (savedAlerts === '1') setAlertsOn(true);
         setIntroSeen(seen === '1');
       } catch { setIntroSeen(false); }
       loaded.current = true;
@@ -1234,31 +1252,35 @@ export default function App() {
 
   const armGeofences = useCallback(async (pinIds: number[]) => {
     const here = coords ?? { lat: 22.5726, lng: 88.3639 };
-    const nearest20 = PLACES.filter((p) => pinIds.includes(p.id))
+    const nearest20 = [...PLACES.filter((p) => pinIds.includes(p.id)), ...userPlaces]
       .sort((a, b) => distKm(here.lat, here.lng, a.lat, a.lng) - distKm(here.lat, here.lng, b.lat, b.lng))
       .slice(0, 20);
     if (!nearest20.length) {
       await Location.stopGeofencingAsync(GEOFENCE_TASK).catch(() => {});
       return 0;
     }
+    await AsyncStorage.setItem(ARMED_KEY, JSON.stringify(Object.fromEntries(
+      nearest20.map((p) => [String(p.id), { id: p.id, name: p.name, reel: p.reel }]),
+    ))).catch(() => {});
     await Location.startGeofencingAsync(GEOFENCE_TASK, nearest20.map((p) => ({
       identifier: String(p.id), latitude: p.lat, longitude: p.lng,
       radius: alertRadius, notifyOnEnter: true, notifyOnExit: false,
     })));
     return nearest20.length;
-  }, [coords, alertRadius]);
+  }, [coords, alertRadius, userPlaces]);
 
   // Keep armed geofences in sync with My Pins while alerts are on.
   useEffect(() => {
     if (alertsOn) armGeofences(pins).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pins, alertRadius]);
+  }, [alertsOn, pins, userPlaces, alertRadius]);
 
   async function toggleAlerts() {
     try {
       if (alertsOn) {
         await Location.stopGeofencingAsync(GEOFENCE_TASK);
-        setAlertsOn(false); setStatus('Passing alerts off.');
+        setAlertsOn(false); AsyncStorage.setItem(ALERTS_KEY, '0').catch(() => {});
+        setStatus('Passing alerts off.');
         return;
       }
       const notif = await Notifications.requestPermissionsAsync().catch(() => null);
@@ -1268,16 +1290,22 @@ export default function App() {
           name: 'CravePing passing alerts', importance: Notifications.AndroidImportance.HIGH,
         });
       }
-      await Location.requestBackgroundPermissionsAsync().catch(() => null);
+      await Location.requestForegroundPermissionsAsync().catch(() => null);
+      const bg = await Location.requestBackgroundPermissionsAsync().catch(() => null);
+      if (bg?.status !== 'granted') {
+        setAlertsOn(false); AsyncStorage.setItem(ALERTS_KEY, '0').catch(() => {});
+        setStatus('For background pings, set Location to Always in iPhone Settings.');
+        return;
+      }
       const n = await armGeofences(pins).catch(() => 0);
-      setAlertsOn(true);
+      setAlertsOn(true); AsyncStorage.setItem(ALERTS_KEY, '1').catch(() => {});
       setDismissedId(null);
       setStatus(n
-        ? `Passing alerts on — your nearest ${n} pins, within 1 km.`
-        : 'Passing alerts on — pin places and they will ping you within 1 km.');
+        ? `Passing alerts on — your nearest ${n} pins, within ${alertRadius >= 1000 ? `${alertRadius / 1000} km` : `${alertRadius} m`}, even in the background.`
+        : 'Passing alerts on — pin places and they will ping you in the background.');
     } catch {
-      setAlertsOn(true);
-      setStatus('Passing alerts on.');
+      setAlertsOn(false);
+      setStatus('Could not turn alerts on. Check Location: Always + Notifications.');
     }
   }
 
@@ -1977,28 +2005,12 @@ export default function App() {
               tracksViewChanges
               zIndex={20}
             >
-              <View style={[styles.carWrap, {
+              <View style={[styles.navArrowWrap, {
                 transform: [{ rotate: `${carHeading - mapHeading}deg` }],
               }]}>
-                <View style={styles.carArrow} />
-                <View style={styles.carShadow} />
-                <View style={styles.carBody}>
-                  <View style={styles.carBonnet} />
-                  <View style={styles.carWindshield} />
-                  <View style={styles.carRoof} />
-                  <View style={styles.carRearGlass} />
-                  <View style={styles.carBoot} />
-                  <View style={[styles.carHeadlight, styles.carHeadlightL]} />
-                  <View style={[styles.carHeadlight, styles.carHeadlightR]} />
-                  <View style={[styles.carTaillight, styles.carTaillightL]} />
-                  <View style={[styles.carTaillight, styles.carTaillightR]} />
-                  <View style={[styles.carMirror, styles.carMirrorL]} />
-                  <View style={[styles.carMirror, styles.carMirrorR]} />
-                  <View style={[styles.carWheel, styles.carWheelFL]} />
-                  <View style={[styles.carWheel, styles.carWheelFR]} />
-                  <View style={[styles.carWheel, styles.carWheelRL]} />
-                  <View style={[styles.carWheel, styles.carWheelRR]} />
-                </View>
+                <View style={styles.navArrowOuter} />
+                <View style={styles.navArrowInner} />
+                <View style={styles.navArrowDot} />
               </View>
             </Marker>
           )}
@@ -2764,7 +2776,32 @@ export default function App() {
 
 // ───────────────────────── Styles ─────────────────────────
 
-const makeStyles = (C: Palette) => StyleSheet.create({
+// Calmer, responsive sizing: ~12% smaller on a standard iPhone,
+// more on small phones, capped on Pro Max so nothing screams.
+const UI_SCALE = Math.min(0.92, Math.max(0.82, SCREEN_W / 455));
+const SCALE_KEYS = new Set([
+  'fontSize','lineHeight','letterSpacing','padding','paddingTop','paddingBottom',
+  'paddingLeft','paddingRight','paddingHorizontal','paddingVertical','margin',
+  'marginTop','marginBottom','marginLeft','marginRight','marginHorizontal',
+  'marginVertical','gap','rowGap','columnGap','borderRadius','borderTopLeftRadius',
+  'borderTopRightRadius','borderBottomLeftRadius','borderBottomRightRadius',
+]);
+function scaleStyles<T extends Record<string, any>>(raw: T): T {
+  const out: Record<string, any> = {};
+  for (const [name, style] of Object.entries(raw)) {
+    const next: Record<string, any> = { ...style };
+    for (const [k, v] of Object.entries(next)) {
+      if (typeof v !== 'number') continue;
+      if (SCALE_KEYS.has(k) && Math.abs(v) < 900) next[k] = Math.round(v * UI_SCALE * 10) / 10;
+      else if ((k === 'width' || k === 'height' || k === 'minHeight' || k === 'maxHeight') && v > 0 && v <= 280) {
+        next[k] = Math.round(v * UI_SCALE * 10) / 10;
+      }
+    }
+    out[name] = next;
+  }
+  return out as T;
+}
+const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   root: { flex: 1, backgroundColor: C.bg },
   body: { flex: 1 },
   flex: { flex: 1 },
@@ -2916,9 +2953,9 @@ const makeStyles = (C: Palette) => StyleSheet.create({
   seeAll: { color: C.accent, fontSize: 14, fontWeight: '600' },
 
   // Map
-  mapFull: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, overflow: 'hidden', backgroundColor: C.mapBg },
+  mapFull: { position: 'absolute', top: -64, left: 0, right: 0, bottom: 0, overflow: 'hidden', backgroundColor: C.mapBg },
   heroScrim: {
-    position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
+    position: 'absolute', top: -64, left: 0, right: 0, bottom: 0,
     backgroundColor: currentTheme === 'dark' ? 'rgba(10,16,28,0.35)' : 'rgba(250,252,248,0.52)',
   },
   mapTop: { position: 'absolute', top: 12, left: 16, right: 16 },
@@ -3068,6 +3105,22 @@ const makeStyles = (C: Palette) => StyleSheet.create({
   },
   mapChipRow: { paddingTop: 12, gap: 8, alignItems: 'center', paddingRight: 16 },
   mapZoomFull: { position: 'absolute', right: 16, top: 220, gap: 8 },
+  navArrowWrap: { width: 46, height: 54, alignItems: 'center', justifyContent: 'center' },
+  navArrowOuter: {
+    position: 'absolute', top: 0, width: 0, height: 0,
+    borderLeftWidth: 19, borderRightWidth: 19, borderBottomWidth: 48,
+    borderLeftColor: 'transparent', borderRightColor: 'transparent', borderBottomColor: '#ffffff',
+    shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 6, shadowOffset: { width: 0, height: 3 },
+  },
+  navArrowInner: {
+    position: 'absolute', top: 7, width: 0, height: 0,
+    borderLeftWidth: 13, borderRightWidth: 13, borderBottomWidth: 36,
+    borderLeftColor: 'transparent', borderRightColor: 'transparent', borderBottomColor: '#2563eb',
+  },
+  navArrowDot: {
+    position: 'absolute', bottom: 1, width: 12, height: 12, borderRadius: 6,
+    backgroundColor: '#2563eb', borderWidth: 3, borderColor: '#ffffff',
+  },
   carWrap: { width: 72, height: 84, alignItems: 'center', justifyContent: 'center' },
   carArrow: {
     position: 'absolute', top: 0, width: 0, height: 0, zIndex: 3,
@@ -3505,5 +3558,5 @@ const makeStyles = (C: Palette) => StyleSheet.create({
   stepSub: { color: C.textSub, fontSize: 14 },
   introFoot: { gap: 14 },
   introNote: { color: C.textDim, fontSize: 12, textAlign: 'center' },
-});
+}));
 let styles = makeStyles(C);
