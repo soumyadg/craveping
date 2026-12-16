@@ -603,3 +603,20 @@ body.light .walk-beats div{border-color:rgba(20,24,40,.12)}
 .walk-beats span span{color:#9aa3b5;font-size:15.5px}
 body.light .walk-beats span span{color:#5b6472}
 @media(max-width:820px){.walk-grid{grid-template-columns:1fr;gap:26px}.walk-video{max-width:100%}}
+
+/* v82 Instagram link: nav/band, mobile menu row, footer badge */
+.insta-link{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;flex:none;border:1px solid #2a3350;border-radius:50%;color:#e4e4e7;text-decoration:none;transition:color .18s ease,border-color .18s ease,transform .18s ease}
+.insta-link:hover{color:#f472b6;border-color:#f472b6;transform:translateY(-1px)}
+body.light .insta-link{border-color:#d8d2c4;color:#16181f}
+body.light .insta-link:hover{color:#db2777;border-color:#db2777}
+.menu-insta{display:none}
+.insta-badge:hover{color:#f9a8d4}
+body.light .insta-badge:hover{color:#db2777}
+@media(max-width:820px){
+ .insta-link{order:4;width:40px;height:40px;border-radius:10px;background:rgba(255,255,255,.05)}
+ body.light .insta-link{background:rgba(0,0,0,.04)}
+ .burger{order:5}
+ .links a.menu-insta{display:flex;align-items:center;gap:14px;margin-top:14px;font-size:19px}
+ .links a.menu-insta svg{flex:none;color:#f472b6}
+ body.light .links a.menu-insta svg{color:#db2777}
+}
