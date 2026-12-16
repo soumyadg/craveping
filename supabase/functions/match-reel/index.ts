@@ -69,8 +69,64 @@ const STOP_TAGS = new Set([
 ]);
 
 function cleanQuery(s: string): string {
-  return s.replace(/[#@]/g, " ").replace(/[|•·\-–—:;,.!?()[\]"“”']/g, " ")
+  return s.replace(/[#@]/g, " ").replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, " ")
+    .replace(/[|•·\-–—:;,.!?()[\]"“”']/g, " ")
     .replace(/\s+/g, " ").trim();
+}
+
+const FILLER = /\b(best|must try|you must|have to|need to|worth|amazing|incredible|hidden gem|favourite|favorite|check out|checking out|checks out|tried|trying|visited|visiting|went to|head to|stopped by|dropped by|today|tonight|finally|literally|really|so|very|the|a|an|this|that)\b/gi;
+const STOP_PHRASES = new Set([
+  "i", "the", "best", "must try", "kolkata", "calcutta", "india",
+  "park street", "new town", "salt lake", "street", "road",
+]);
+
+function stripFiller(s: string): string {
+  return cleanQuery(s.replace(/https?:\/\/\S+/g, " ").replace(/[#@]\S+/g, " ")
+    .replace(FILLER, " "));
+}
+
+// Plain-caption fallback (pure): captions often name the place in prose
+// with no @mention / hashtag / 📍, e.g. "…checks out Yokocho on Park
+// Street…". Extract verb-led and capitalised noun phrases.
+export function plainCaptionQueries(caption: string): string[] {
+  const text = (caption ?? "").replace(/https?:\/\/\S+/g, " ");
+  const out: string[] = [];
+  const push = (q: string | null | undefined) => {
+    if (!q) return;
+    const c = stripFiller(q);
+    if (c.length < 3 || c.length > 60) return;
+    if (STOP_PHRASES.has(c.toLowerCase())) return;
+    if (!/[A-Z]/.test(c)) return;
+    if (!out.some((x) => x.toLowerCase() === c.toLowerCase())) out.push(c);
+  };
+  const cap = String.raw`[A-Z][\w&'’.\-]*(?:\s+(?:[A-Z][\w&'’.\-]*|&|of|the))*`;
+  // "checks out X on/at Y", "visited X", "at X", "head to X" …
+  for (const m of text.matchAll(new RegExp(
+    String.raw`\b(?:checks? out|checking out|visited|visiting|visit|tried|trying|try|went to|head(?:ed)? to|stopped by|dropped by|at|in)\s+(${cap})(?:\s+(?:on|at|in)\s+(${cap}))?`,
+    "g",
+  ))) {
+    if (m[2] && !STOP_PHRASES.has(cleanQuery(m[2]).toLowerCase())) {
+      push(`${m[1]} ${m[2]}`);
+    } else if (m[2]) {
+      // "Yokocho on Park Street" -> "Yokocho Park Street" is a strong query.
+      push(`${m[1]} ${m[2]}`);
+    }
+    push(m[1]);
+  }
+  // Capitalised noun phrases anywhere (1–4 words), longest first.
+  const phrases: string[] = [];
+  for (const m of text.matchAll(/[A-Z][\w&'’.\-]*(?:\s+(?:[A-Z][\w&'’.\-]*|&)){0,3}/g)) {
+    phrases.push(m[0]);
+  }
+  phrases.sort((a, b) => b.split(/\s+/).length - a.split(/\s+/).length);
+  for (const p of phrases) push(p);
+  // Short first-line segments with filler stripped.
+  const firstLine = text.split("\n").map((l) => l.trim()).filter(Boolean)[0] ?? "";
+  for (const seg of firstLine.split(/[|•·\-–—:;,.!?()[\]"“”]/)) {
+    const c = stripFiller(seg);
+    if (c && c.split(/\s+/).length <= 5) push(c);
+  }
+  return out.slice(0, 4);
 }
 
 // Candidate place-name queries from caption text, best first (pure).
@@ -85,7 +141,7 @@ export function queriesFromCaption(caption: string, hint?: string | null, city?:
   push(hint);
   const text = caption ?? "";
   // 📍 Place Name / Location: Place Name patterns.
-  for (const m of text.matchAll(/(?:📍|location\s*:|at\s+)([A-Z][\w&'’.\- ]{2,50})/gi)) {
+  for (const m of text.matchAll(/(?:📍|location\s*:)\s*([A-Z][\w&'’.\- ]{2,50})/g)) {
     push(m[1].split(/\n|,/)[0]);
   }
   // @mentions are often the restaurant's own handle.
@@ -93,20 +149,24 @@ export function queriesFromCaption(caption: string, hint?: string | null, city?:
     const handle = m[1].replace(/[._]+/g, " ").replace(/\b(kolkata|calcutta|india|official|food|cafe|restaurant)\b/gi, " ");
     push(handle);
   }
-  // First caption line, trimmed of hashtags/mentions.
+  // Plain-caption prose fallback (before weak first-line/hashtag guesses).
+  for (const q of plainCaptionQueries(text)) push(q);
+  // First caption line, trimmed of hashtags/mentions (only if short).
   const firstLine = text.split("\n").map((l) => l.trim()).filter(Boolean)[0] ?? "";
-  push(firstLine.replace(/[#@]\S+/g, " "));
+  const firstClean = firstLine.replace(/[#@]\S+/g, " ");
+  if (cleanQuery(firstClean).split(/\s+/).length <= 6) push(firstClean);
   // Hashtags that look like place names (camelCase split, not generic).
   for (const m of text.matchAll(/#([A-Za-z][A-Za-z0-9]{4,40})/g)) {
     if (STOP_TAGS.has(m[1].toLowerCase())) continue;
     push(m[1].replace(/([a-z])([A-Z])/g, "$1 $2"));
   }
   const citySuffix = city?.trim();
-  return out.slice(0, 4).map((q) =>
+  const withCity = out.map((q) =>
     citySuffix && !q.toLowerCase().includes(citySuffix.toLowerCase())
       ? `${q} ${citySuffix}`
       : q
   );
+  return [...new Map(withCity.map((q) => [q.toLowerCase(), q])).values()].slice(0, 4);
 }
 
 export function parseOgMeta(html: string): { title: string; description: string } {
