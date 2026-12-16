@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
   ActivityIndicator, Alert, Animated, Dimensions, FlatList, Linking, Platform, Pressable, SafeAreaView, ScrollView,
@@ -51,6 +51,36 @@ type Sub =
   | { k: 'detail'; id: number }
   | { k: 'share' }
   | { k: 'pinned'; id: number };
+
+// Never blank: any render crash in a sub-screen shows a recoverable fallback.
+class ScreenBoundary extends Component<
+  { children: ReactNode; onReset: () => void },
+  { failed: boolean }
+> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(e: unknown) { console.warn('CravePing screen error', e); }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 16 }}>
+        <Text style={{ fontSize: 20, fontWeight: '700', textAlign: 'center' }}>Something went wrong</Text>
+        <Text style={{ fontSize: 15, textAlign: 'center', opacity: 0.7 }}>
+          Your pins are safe. Go back and try again.
+        </Text>
+        <Pressable
+          onPress={() => { this.setState({ failed: false }); this.props.onReset(); }}
+          style={{ backgroundColor: '#e5484d', borderRadius: 999, paddingHorizontal: 28, paddingVertical: 14 }}>
+          <Text style={{ color: '#fff', fontWeight: '700', fontSize: 16 }}>Back to My Places</Text>
+        </Pressable>
+      </View>
+    );
+  }
+}
+// Calls render() inside the boundary so a throw is caught, not pre-rendered.
+function DeferredScreen({ render }: { render: () => ReactNode }) {
+  return <>{render()}</>;
+}
 
 // Palette: near-black neutrals, one red accent, plus the three mockup tones
 // (gold for Creator's Choice, green for confirmations and toggles, blue for you).
@@ -2435,7 +2465,16 @@ export default function App() {
 
     if (s.k === 'detail') {
       const p = PLACES.find((x) => x.id === s.id) ?? userPlaces.find((x) => x.id === s.id);
-      if (!p) return null;
+      if (!p) {
+        return (
+          <View style={[styles.pad, { flex: 1, justifyContent: 'center', gap: 16 }]}>
+            <Text style={styles.doneTitle}>Place not found</Text>
+            <Pressable style={styles.btnLightWide} onPress={back}>
+              <Text style={styles.btnLightText}>Go back</Text>
+            </Pressable>
+          </View>
+        );
+      }
       const pinned = pins.includes(p.id);
       const km = kmTo(p);
       return (
@@ -2515,7 +2554,9 @@ export default function App() {
 
     if (s.k === 'share') {
       const candidateCard = (c: MatchCandidate, i: number) => {
-        const km = coords ? distKm(coords.lat, coords.lng, c.lat, c.lng) : null;
+        const kmRaw = coords && Number.isFinite(c.lat) && Number.isFinite(c.lng) ? distKm(coords.lat, coords.lng, c.lat, c.lng) : null;
+        const km = kmRaw !== null && Number.isFinite(kmRaw) ? kmRaw : null;
+        const conf = Number.isFinite(c.confidence) ? Math.round(Math.min(1, Math.max(0, c.confidence)) * 100) : 0;
         return (
           <View key={`${c.googlePlaceId ?? c.name}-${i}`} style={styles.candCard}>
             <PlacePhoto
@@ -2526,7 +2567,7 @@ export default function App() {
               <Text style={styles.candName}>{c.name}</Text>
               {!!c.address && <Text style={styles.candAddr} numberOfLines={2}>{c.address}</Text>}
               <Text style={styles.candMeta}>
-                {Math.round(c.confidence * 100)}% match · {c.why}
+                {conf}% match · {c.why ?? 'possible match'}
                 {km !== null && km <= 100 ? ` · ${fmtDist(km)} away` : ''}
               </Text>
               <Pressable
@@ -2602,7 +2643,7 @@ export default function App() {
                 {candidates.map(candidateCard)}
               </>
             )}
-            {!!shareId && !shareMatch && (manualMode || candidates.length > 0) && (
+            {!!(shareId || pasteShareCode) && !shareMatch && (manualMode || candidates.length > 0) && (
               <>
                 <Text style={styles.matchLabel}>None of these? Search manually</Text>
                 <View style={styles.pasteCard}>
@@ -2637,9 +2678,19 @@ export default function App() {
       );
     }
 
-    // pinned confirmation
-    const p = PLACES.find((x) => x.id === s.id);
-    if (!p) return null;
+    // pinned confirmation — matched places live in userPlaces (negative ids),
+    // not curated PLACES; looking only in PLACES blanked this screen.
+    const p = PLACES.find((x) => x.id === s.id) ?? userPlaces.find((x) => x.id === s.id);
+    if (!p) {
+      return (
+        <View style={[styles.pad, { flex: 1, justifyContent: 'center', gap: 16 }]}>
+          <Text style={styles.doneTitle}>Pinned for your trip ✓</Text>
+          <Pressable style={styles.btnLightWide} onPress={() => { setSub(null); setTab('pins'); }}>
+            <Text style={styles.btnLightText}>View My Places</Text>
+          </Pressable>
+        </View>
+      );
+    }
     return (
       <ScrollView contentContainerStyle={styles.scrollPad} showsVerticalScrollIndicator={false}>
         {headerFor(p.city && p.city !== 'Kolkata' ? `You're all set for ${p.city}.` : "You're all set for Kolkata.")}
@@ -2668,7 +2719,11 @@ export default function App() {
 
   const gated = tab === 'profile' && !auth;
   const body = sub
-    ? renderSub(sub)
+    ? (
+      <ScreenBoundary key={`${sub.k}-${'id' in sub ? sub.id : ''}`} onReset={() => { setSub(null); setTab('pins'); }}>
+        <DeferredScreen render={() => renderSub(sub)} />
+      </ScreenBoundary>
+    )
     : tab === 'explore' ? renderExplore()
     : tab === 'map' ? renderMap()
     : gated ? renderWelcome()

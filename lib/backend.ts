@@ -313,6 +313,30 @@ const MATCH_REEL_URL = (
   || `${SUPABASE_URL}/functions/v1/match-reel`
 ).replace(/\/$/, '');
 
+// Defensive: a malformed candidate must never blank the match screen.
+export function normalizeCandidates(raw: unknown): MatchCandidate[] {
+  if (!Array.isArray(raw)) return [];
+  const out: MatchCandidate[] = [];
+  for (const c of raw as any[]) {
+    if (!c || typeof c.name !== 'string' || !c.name.trim()) continue;
+    const lat = Number(c.lat), lng = Number(c.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+    const conf = Number(c.confidence);
+    out.push({
+      name: c.name,
+      address: typeof c.address === 'string' ? c.address : null,
+      lat, lng,
+      googlePlaceId: typeof c.googlePlaceId === 'string' ? c.googlePlaceId : null,
+      types: Array.isArray(c.types) ? c.types.filter((t: any) => typeof t === 'string') : [],
+      city: typeof c.city === 'string' ? c.city : null,
+      country: typeof c.country === 'string' ? c.country : null,
+      confidence: Number.isFinite(conf) ? Math.min(1, Math.max(0, conf)) : 0,
+      why: typeof c.why === 'string' && c.why ? c.why : 'possible match',
+    });
+  }
+  return out;
+}
+
 async function matchReelCall(body: Record<string, unknown>): Promise<any> {
   const res = await fetch(MATCH_REEL_URL, {
     method: 'POST',
@@ -333,12 +357,12 @@ export async function matchReel(input: {
 }): Promise<ReelMatchResult> {
   const data = await matchReelCall({ ...input });
   return {
-    reelId: data.reelId,
-    reelUrl: data.reelUrl,
-    metadataFound: Boolean(data.metadataFound),
-    sourceText: data.sourceText ?? '',
-    queries: Array.isArray(data.queries) ? data.queries : [],
-    candidates: Array.isArray(data.candidates) ? data.candidates : [],
+    reelId: typeof data?.reelId === 'string' ? data.reelId : '',
+    reelUrl: typeof data?.reelUrl === 'string' ? data.reelUrl : input.reelUrl,
+    metadataFound: Boolean(data?.metadataFound),
+    sourceText: typeof data?.sourceText === 'string' ? data.sourceText : '',
+    queries: Array.isArray(data?.queries) ? data.queries : [],
+    candidates: normalizeCandidates(data?.candidates),
   };
 }
 
@@ -350,7 +374,7 @@ export async function searchPlaceCandidates(input: {
   lng?: number;
 }): Promise<MatchCandidate[]> {
   const data = await matchReelCall({ action: 'search', ...input });
-  return Array.isArray(data.candidates) ? data.candidates : [];
+  return normalizeCandidates(data?.candidates);
 }
 
 // Confirm a matched/manual candidate: writes a user pin (place_id
