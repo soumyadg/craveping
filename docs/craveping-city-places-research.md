@@ -137,3 +137,30 @@ No city fell short of 10.
 8. **Toit Brewpub** — Indiranagar — Brewpub, pub food — https://www.instagram.com/reel/Dg4gh0YzZG8/ — Caption: "Toit kinda night", interior TOIT signage visible.
 9. **Al-Bain** — Kammanahalli — Arabian mutton — https://www.instagram.com/reel/Df9CbFJTQ9J/ — Caption: "Must try this laham charsi and laham Afgani at Al- Bain restaurant, Kammanahalli".
 10. **Druma** — Jayanagar 3rd Block — Pure-veg fine dining — https://www.instagram.com/reel/DgFZef0Rmvj/ — Caption: "Found Jayanagar's newest pure-veg fine-dining obsession!"; reel tours Druma, Jayanagar 3rd Block.
+
+## New York — added 16 Dec 2026 (20 places, v70)
+
+| Place | Area | Address | Lat, Lng (source) | Cuisine | Reel | Evidence |
+|---|---|---|---|---|---|---|
+| Joe's Pizza | Greenwich Village | 7 Carmine St, New York, NY 10014 | 40.730601, -74.002160 (Roadtrippers) | Pizza | https://www.instagram.com/reel/DgE09OQug7I/ | First-person tour only of Joe's, storefront/interior/slices |
+| Katz's Delicatessen | Lower East Side | 205 E Houston St, New York, NY 10002 | 40.722280, -73.987385 (Roadtrippers) | Deli | https://www.instagram.com/reel/DMnutepulsl/ | Official @katzsdeli reel, pastrami-on-rye at counter (brand) |
+| Russ & Daughters | Lower East Side | 179 E Houston St, New York, NY 10002 | 40.72259, -73.98832 (Wikipedia) | Bagels | https://www.instagram.com/reel/DUWQi_FDVKF/ | POV tour of 179 E Houston shop, sign + bagels |
+| Peter Luger Steak House | Williamsburg, Brooklyn | 178 Broadway, Brooklyn, NY 11211 | 40.70987, -73.96256 (Mapcarta/OSM) | Steakhouse | https://www.instagram.com/reel/DbImfQLuOsP/ | Walkthrough only of Peter Luger, porterhouse |
+| Veselka | East Village | 144 2nd Ave, New York, NY 10003 | 40.7289778, -73.9870972 (Wikipedia) | Diner | https://www.instagram.com/reel/Des6cKqC38o/ | Only Veselka, exterior/borscht/pierogi |
+| Ayada Thai | Elmhurst, Queens | 77-08 Woodside Ave, Elmhurst, NY 11373 | 40.743440, -73.887628 (Roadtrippers) | Thai | https://www.instagram.com/reel/DFGTLsbPpq2/ | Only Ayada Elmhurst, caption identifies it |
+| Nan Xiang Xiao Long Bao | Flushing, Queens | 39-16 Prince St #104, Flushing, NY 11354 | 40.7594620, -73.8324383 (LatLong.net) | Chinese | https://www.instagram.com/reel/DYBLuxWNdmK/ | Solely Nan Xiang Flushing, xiao long bao |
+| Birria-Landia | Jackson Heights, Queens | 77-99 Roosevelt Ave, Jackson Heights, NY 11372 | 40.74723, -73.88855 (Mapcarta) | Mexican | https://www.instagram.com/reel/DHybpWdMPVK/ | Only Birria-Landia truck, tacos/mulita/consomé |
+| Tanoreen | Bay Ridge, Brooklyn | 7523 3rd Ave, Brooklyn, NY 11209 | 40.6308149, -74.0278883 (LatLong.net) | Middle Eastern | https://www.instagram.com/reel/DgyBp8eR-ws/ | Only Tanoreen Bay Ridge dishes |
+| Bunna Cafe | Bushwick, Brooklyn | 1084 Flushing Ave, Brooklyn, NY 11237 | 40.705050090133, -73.927843686477 (NYC Open Data) | Ethiopian | https://www.instagram.com/reel/DURZZcHAfnh/ | Only Bunna Cafe, injera platter |
+| Tatiana by Kwame Onwuachi | Lincoln Square | 10 Lincoln Center Plaza, New York, NY 10023 | 40.77278, -73.98306 (Wikipedia) | Afro-Caribbean | https://www.instagram.com/reel/DIFlel0ReiA/ | @beli_eats tour solely of Tatiana |
+| Semma | West Village | 60 Greenwich Avenue, New York, NY 10011 | 40.736028, -74.000611 (Wikipedia) | South Indian | https://www.instagram.com/reel/DHWlqOZxbrf/ | @thegrubfather reviews only Semma |
+| Atomix | NoMad | 104 East 30th Street, New York, NY 10016 | 40.744306, -73.982806 (Wikipedia) | Korean | https://www.instagram.com/reel/DXmY5TLjZC9/ | Single Atomix visit, course by course |
+| Torrisi | Nolita | 275 Mulberry Street, New York, NY 10012 | 40.724306, -73.995417 (Wikipedia) | Italian-American | https://www.instagram.com/reel/DbReOrVxefG/ | @tastebywill reviews only Torrisi |
+| Soothr | East Village | 204 East 13th Street, New York, NY 10003 | 40.7323017, -73.9873417 (OpenStreetMap) | Thai | https://www.instagram.com/reel/DEiGwVmx1cH/ | OpenTable brand reel, only Soothr East Village (brand) |
+| Dominique Ansel Bakery | SoHo | 189 Spring Street, New York, NY 10012 | 40.7251710, -74.0029500 (latlong.net) | Bakery | https://www.instagram.com/reel/DXpJ-MukUnQ/ | Official @dominiqueansel Cronut reel, SoHo (brand) |
+| L'Appartement 4F | Brooklyn Heights, Brooklyn | 115 Montague Street, Brooklyn, NY 11201 | 40.6950814, -73.9948457 (latlong.net) | Bakery/Coffee | https://www.instagram.com/reel/DPyBSACDloZ/ | Review solely of its croissants, tagged |
+| Lloyd's Carrot Cake | Fieldston, Bronx | 6087 Broadway, Bronx, NY 10471 | 40.894077, -73.896759 (place123.net) | Bakery/Desserts | https://www.instagram.com/reel/DXlCQvpkUr7/ | Outing solely to Bronx storefront |
+| Alfonso's Pastry Shoppe | Great Kills, Staten Island | 4366 Amboy Road, Staten Island, NY 10312 | 40.544669, -74.160489 (near-place.com) | Bakery/Desserts | https://www.instagram.com/reel/DcEGh-iTYfD/ | Review solely of rainbow donut, address shown |
+| SEY Coffee | Bushwick, Brooklyn | 18 Grattan St, Brooklyn, NY 11206 | 40.70532, -73.9324 (geocode full-address match) | Coffee | https://www.instagram.com/reel/DRxR7FvEU9n/ | @seans.cooked visits SEY, tagged @seycoffee |
+
+Caveats: Katz's, Soothr (OpenTable), Dominique Ansel reels are brand/official-account, still individual. Birria-Landia is a truck pitch (77-99 Roosevelt Ave per Mapcarta). Duplicate Birria-Landia from two research passes deduped; SEY Coffee added as replacement.
