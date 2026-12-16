@@ -18,6 +18,7 @@ import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import { useEventListener } from 'expo';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import placesData from './data/places.json';
+import cityPlacesData from './data/city-places.json';
 import { PlacePhoto, PhotoAttributionFooter } from './components/PlacePhoto';
 import {
   backendSignOut, backendUserFromSession, deleteBackendAccount, mergePinsOnSignIn,
@@ -200,7 +201,7 @@ type RouteResult = {
   detours: { id: number; extraMinutes: number }[];
 };
 
-const PLACES = (placesData as Place[]).filter((p) => !p.excluded);
+const PLACES = [...(placesData as Place[]), ...(cityPlacesData as Place[])].filter((p) => !p.excluded);
 const PLACES_BY_ID = new Map(PLACES.map((p) => [p.id, p] as const));
 const GEOFENCE_TASK = 'craveping-geofence';
 const AUTH_KEY = 'craveping.auth.v2';
@@ -230,10 +231,9 @@ const MAP_AREAS = [
   { label: 'South Kolkata', lat: 22.51, lng: 88.365, dLat: 0.11, dLng: 0.11, minLat: 22.47, maxLat: 22.535, minLng: 88.32, maxLng: 88.41 },
   { label: 'North Kolkata', lat: 22.60, lng: 88.365, dLat: 0.11, dLng: 0.11, minLat: 22.575, maxLat: 22.64, minLng: 88.32, maxLng: 88.41 },
 ];
-const CITIES = ['Kolkata', 'Paris', 'London', 'Toronto', 'Stockholm', 'Los Angeles', 'San Francisco'];
-// Dynamic city tabs: a pinned place's city comes from its data/address
-// (or coordinates as a fallback), so pinning a New York place creates a
-// New York tab automatically. Curated places are all Kolkata.
+const CITIES = ['Kolkata', 'London', 'Paris', 'Los Angeles', 'San Francisco', 'Stockholm', 'Toronto', 'Mumbai', 'Delhi', 'Bengaluru', 'New York'];
+// Dynamic city tabs: curated cities above, plus any city a user adds
+// a reel from gets its own tab automatically, even with one place.
 const KNOWN_CITIES = ['New York', 'Kolkata', 'Paris', 'London', 'Toronto', 'Stockholm',
   'Los Angeles', 'San Francisco', 'Mumbai', 'Delhi', 'Bengaluru', 'Dubai', 'Singapore'];
 const cityOf = (p: Place): string => {
@@ -952,7 +952,7 @@ function Intro({ onStart, theme }: { onStart: () => void; theme: ThemeName }) {
           <Pressable style={styles.btnLightWide} onPress={onStart}>
             <Text style={styles.btnLightText}>Get started</Text>
           </Pressable>
-          <Text style={styles.introNote}>Kolkata live · Paris, London, Toronto and more coming soon</Text>
+          <Text style={styles.introNote}>Kolkata, London, Paris, New York and more live</Text>
         </View>
       </View>
     </SafeAreaView>
@@ -1059,9 +1059,10 @@ export default function App() {
     const words = norm(query).split(/\s+/).filter(Boolean);
     let list = [...PLACES, ...userPlaces].filter((p) => {
       if (source === 'mine' && !pins.includes(p.id) && p.id >= 0) return false;
+      if (source === 'curated' && cityOf(p) !== (activeMyCity ?? 'Kolkata')) return false;
       if (source === 'mine' && activeMyCity && cityOf(p) !== activeMyCity) return false;
       if (cuisine && !p.cuisines.includes(cuisine)) return false;
-      if (area) {
+      if (area && (activeMyCity ?? 'Kolkata') === 'Kolkata') {
         const z = MAP_AREAS.find((a) => a.label === area);
         if (z && (p.lat < z.minLat || p.lat > z.maxLat || p.lng < z.minLng || p.lng > z.maxLng)) return false;
       }
@@ -1605,11 +1606,11 @@ export default function App() {
   function renderExplore() {
     return (
       <View style={styles.flex}>
-        {headerFor('Explore Kolkata — one bite at a time.')}
+        {headerFor(`Explore ${activeMyCity ?? 'Kolkata'} — one bite at a time.`)}
         <View style={styles.pad}>
           <SearchCard value={query} onChange={setQuery} onMenu={() => setMenuOpen(!menuOpen)} menuOpen={menuOpen} />
         </View>
-        <View style={styles.pad}>{sourceToggle()}</View>
+        <View style={styles.pad}>{sourceToggle(false, false)}</View>
         {menuOpen ? (
           <ScrollView contentContainerStyle={[styles.scrollPad, styles.pad]} showsVerticalScrollIndicator={false}>
             <Text style={styles.sectionLabel}>Cuisine</Text>
@@ -1642,13 +1643,14 @@ export default function App() {
         ) : (
           <>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.quickScroll} contentContainerStyle={styles.quickRow}>
-              <Chip label="Kolkata" on={!activeMyCity} onPress={() => setMyCity(null)} />
-              {myCities.filter((c) => c !== 'Kolkata').map((c) => (
-                <Chip key={c} label={c} on={activeMyCity === c}
-                  onPress={() => { setSource('mine'); setMyCity(activeMyCity === c ? null : c); }} />
-              ))}
-              {CITIES.slice(1).filter((c) => !myCities.includes(c)).map((c) => (
-                <Chip key={c} label={`${c} · soon`} on={false} onPress={() => setStatus(`${c} — coming soon`)} />
+              {[...CITIES, ...myCities.filter((c) => !CITIES.includes(c))].map((c) => (
+                <Chip key={c} label={c} on={(activeMyCity ?? 'Kolkata') === c}
+                  onPress={() => {
+                    setSource('curated'); setMyCity(c === 'Kolkata' ? null : c); setStatus('');
+                    const first = PLACES.find((p) => cityOf(p) === c);
+                    if (first) mapRef.current?.animateCamera(
+                      { center: { latitude: first.lat, longitude: first.lng }, zoom: 11 }, { duration: 600 });
+                  }} />
               ))}
             </ScrollView>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.quickScroll} contentContainerStyle={styles.quickRow}>
