@@ -335,7 +335,7 @@ body.light .links .drop .menu a.city.on,body.light .links .drop .menu a.city:hov
 a.chip{text-decoration:none;display:inline-block}
 .citychips{margin-top:6px}
 
-/* CARTO basemaps v67: no tile filter, pins pop, themed zoom */
+/* Esri Canvas basemaps v69: no tile filter, pins pop, themed zoom */
 .leaflet-tile-pane{filter:none}
 .pin{box-shadow:0 2px 8px rgba(0,0,0,.55),0 0 0 1px rgba(0,0,0,.25)}
 .leaflet-bar{border:1px solid rgba(255,255,255,.28)!important;border-radius:12px!important;overflow:hidden;box-shadow:0 10px 24px rgba(0,0,0,.35)!important}

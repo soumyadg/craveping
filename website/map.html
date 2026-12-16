@@ -13,10 +13,11 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="places.js?v=7"></script><script src="cities.js?v=1"></script><script>
-const map=L.map('map').setView([22.5626,88.4039],12);
-const tileOpts={attribution:'&copy; OpenStreetMap contributors &copy; CARTO',subdomains:'abcd',maxZoom:20};
-const darkTiles=L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',tileOpts);
-const lightTiles=L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',tileOpts);
+const map=L.map('map',{maxZoom:16}).setView([22.5626,88.4039],12);
+const tileOpts={attribution:'Esri, HERE, Garmin, &copy; OpenStreetMap contributors',maxZoom:16};
+const esri='https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/';
+const darkTiles=L.layerGroup([L.tileLayer(esri+'World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}',tileOpts),L.tileLayer(esri+'World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}',tileOpts)]);
+const lightTiles=L.layerGroup([L.tileLayer(esri+'World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}',tileOpts),L.tileLayer(esri+'World_Light_Gray_Reference/MapServer/tile/{z}/{y}/{x}',tileOpts)]);
 let savedTheme='dark';try{savedTheme=localStorage.getItem('craveping.theme')||'dark';}catch(e){}
 (savedTheme==='light'?lightTiles:darkTiles).addTo(map);
 new MutationObserver(()=>{const light=document.body.classList.contains('light');
