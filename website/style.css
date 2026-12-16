@@ -638,3 +638,7 @@ body.light .cred{border-color:#e2e2ea;background:#fff}
 .creators-choice .eyebrow,.creators-choice h2{text-align:center;margin-left:auto;margin-right:auto}
 .creators-choice .eyebrow{text-indent:.28em}
 @media(max-width:820px){.creators-choice .eyebrow{text-indent:.22em}}
+
+/* v91 about hero max width */
+.pagehero h1.about-hero{font-size:clamp(48px,7.4vw,104px)!important;line-height:1.04;letter-spacing:-2.5px;width:100%;max-width:none;padding-bottom:.14em;margin-bottom:-.05em}
+@media(max-width:820px){.pagehero h1.about-hero{font-size:clamp(42px,11.5vw,64px)!important;letter-spacing:-1.6px}}
