@@ -656,3 +656,11 @@ body.light .about-writeup .signature strong{color:#11131a}
 .about-writeup .signature a{color:#0a66c2;text-decoration:none;margin-left:10px}
 .about-writeup .signature svg{vertical-align:-4px}
 @media(max-width:820px){.about-writeup .sub{font-size:16.5px;line-height:1.72}.about-writeup .lead-in{font-size:17.5px}.about-writeup .signature{font-size:20px}}
+
+/* v95 signature LinkedIn liquid-glass badge */
+.about-writeup .signature a.linkedin-badge{display:inline-flex;align-items:center;justify-content:center;width:42px;height:42px;border-radius:14px;margin-left:12px;color:#2f8fe8;vertical-align:-13px;background:linear-gradient(135deg,rgba(255,255,255,.20),rgba(10,102,194,.14) 55%,rgba(255,255,255,.05));border:1px solid rgba(255,255,255,.32);box-shadow:inset 0 1px 0 rgba(255,255,255,.45),inset 0 -12px 22px rgba(10,102,194,.14),0 12px 26px rgba(0,0,0,.38);backdrop-filter:blur(14px) saturate(170%);-webkit-backdrop-filter:blur(14px) saturate(170%);transition:transform .18s ease,background .18s ease,box-shadow .18s ease}
+.about-writeup .signature a.linkedin-badge:hover{transform:translateY(-3px);background:linear-gradient(135deg,rgba(255,255,255,.30),rgba(10,102,194,.22) 55%,rgba(255,255,255,.10));box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -12px 22px rgba(10,102,194,.18),0 16px 32px rgba(0,0,0,.42)}
+.about-writeup .signature a.linkedin-badge svg{vertical-align:0;flex:none}
+body.light .about-writeup .signature a.linkedin-badge{color:#0a66c2;background:linear-gradient(135deg,rgba(255,255,255,.82),rgba(10,102,194,.12) 55%,rgba(255,255,255,.42));border-color:rgba(20,24,40,.18);box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -12px 22px rgba(10,102,194,.10),0 12px 26px rgba(20,24,40,.15)}
+body.light .about-writeup .signature a.linkedin-badge:hover{background:linear-gradient(135deg,rgba(255,255,255,.94),rgba(10,102,194,.18) 55%,rgba(255,255,255,.55))}
+@media(max-width:820px){.about-writeup .signature a.linkedin-badge{width:40px;height:40px;vertical-align:-12px}}
