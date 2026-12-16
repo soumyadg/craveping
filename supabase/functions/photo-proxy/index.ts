@@ -76,12 +76,23 @@ type PlacePhoto = {
   googleMapsUri?: string;
   authorAttributions?: AuthorAttribution[];
 };
+type OpeningHours = {
+  openNow?: boolean;
+  weekdayDescriptions?: string[];
+  periods?: { open?: { day: number; hour: number; minute: number };
+               close?: { day: number; hour: number; minute: number } }[];
+};
 type Place = {
   id?: string;
   googleMapsUri?: string;
   location?: { latitude?: number; longitude?: number };
   photos?: PlacePhoto[];
+  currentOpeningHours?: OpeningHours;
+  regularOpeningHours?: OpeningHours;
+  utcOffsetMinutes?: number;
+  businessStatus?: string;
 };
+const HOURS_FIELDS = "currentOpeningHours,regularOpeningHours,utcOffsetMinutes,businessStatus";
 
 async function googleFetch(
   path: string,
@@ -123,7 +134,7 @@ async function placeById(googlePlaceId: string): Promise<Place | null> {
   const data = (await googleFetch(
     `places/${encodeURIComponent(googlePlaceId)}`,
     { method: "GET" },
-    "photos,googleMapsUri",
+    "photos,googleMapsUri," + HOURS_FIELDS,
   )) as Place | null;
   return data;
 }
@@ -149,7 +160,8 @@ async function placeBySearch(
         },
       }),
     },
-    "places.id,places.photos,places.googleMapsUri,places.location",
+    "places.id,places.photos,places.googleMapsUri,places.location," +
+      "places.currentOpeningHours,places.regularOpeningHours,places.utcOffsetMinutes,places.businessStatus",
   )) as { places?: Place[] } | null;
 
   const place = data?.places?.[0] ?? null;
@@ -210,9 +222,18 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return json({ photoUrl: null, error: "missing_parameters" }, 400);
   }
 
+  const hours = place ? {
+    openNow: place.currentOpeningHours?.openNow ?? null,
+    weekdayDescriptions: place.currentOpeningHours?.weekdayDescriptions ??
+      place.regularOpeningHours?.weekdayDescriptions ?? [],
+    periods: place.currentOpeningHours?.periods ??
+      place.regularOpeningHours?.periods ?? [],
+    utcOffsetMinutes: place.utcOffsetMinutes ?? null,
+    businessStatus: place.businessStatus ?? null,
+  } : null;
   const photo = place?.photos?.[0];
   if (!place || !photo?.name) {
-    return json({ photoUrl: null }, 404);
+    return json({ photoUrl: null, hours }, place ? 200 : 404);
   }
 
   const media = (await googleFetch(
@@ -222,7 +243,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   )) as { photoUri?: string } | null;
 
   if (!media?.photoUri) {
-    return json({ photoUrl: null }, 404);
+    return json({ photoUrl: null, hours });
   }
 
   const author = photo.authorAttributions?.[0];
@@ -232,5 +253,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
     authorProfileUrl: author?.uri ?? null,
     authorAvatarUrl: author?.photoUri ?? null,
     sourceUrl: photo.googleMapsUri ?? place.googleMapsUri ?? null,
+    hours,
   });
 });

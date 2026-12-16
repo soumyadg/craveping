@@ -230,7 +230,7 @@ async function computeRoute(
   const destination = stops[stops.length - 1];
   const intermediates: unknown[] = stops.slice(0, -1).map(waypoint);
   if (viaInsert) {
-    intermediates.splice(viaInsert.index, 0, { ...waypoint(viaInsert.point), via: true });
+    intermediates.splice(viaInsert.index, 0, waypoint(viaInsert.point));
   }
   const res = await fetch(ROUTES_URL, {
     method: "POST",
@@ -399,12 +399,21 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   // Up to 4 stops (A-B-C-D); the last one is the destination.
   // Older app versions send a single `destination` string.
-  const stopTexts = (Array.isArray(body.stops) ? body.stops : [body.destination])
-    .filter((t): t is string => typeof t === "string")
-    .map((t) => t.trim())
-    .filter(Boolean)
+  // Stops are text (typed destination) or exact coordinates (Route via
+  // a place). Coordinates are never text-searched: "Chinatown Eatery,
+  // Kolkata" resolved to Tangra, 45 min away from the real place.
+  type StopInput = string | { name: string; lat: number; lng: number };
+  const stopInputs: StopInput[] = (Array.isArray(body.stops) ? body.stops : [body.destination])
+    .flatMap((t): StopInput[] => {
+      if (typeof t === "string" && t.trim() && t.length <= 200) return [t.trim()];
+      const o = t as { name?: unknown; lat?: unknown; lng?: unknown };
+      if (o && validLatLng(o.lat, o.lng)) {
+        return [{ name: typeof o.name === "string" ? o.name.slice(0, 120) : "Stop", lat: o.lat as number, lng: o.lng as number }];
+      }
+      return [];
+    })
     .slice(0, 4);
-  if (!stopTexts.length || stopTexts.some((t) => t.length > 200)) {
+  if (!stopInputs.length) {
     return json({ error: "bad_destination" }, 400);
   }
 
@@ -430,10 +439,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   const stops: { name: string; lat: number; lng: number }[] = [];
-  for (const text of stopTexts) {
-    const stop = await resolveDestination(text);
+  for (const input of stopInputs) {
+    if (typeof input !== "string") { stops.push(input); continue; }
+    const stop = await resolveDestination(input);
     if (!stop) {
-      return json({ error: "destination_not_found", stop: text }, 404);
+      return json({ error: "destination_not_found", stop: input }, 404);
     }
     stops.push(stop);
   }
@@ -450,6 +460,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
   // via-route adds nothing.
   const near = candidates
     .map((c) => ({ c, d: distanceToPolylineMeters(c, base.coordinates) }))
+    // A place further than 2.5km from the line cannot be a <=20min
+    // detour in city traffic; keep the paid calls honest.
     .filter(({ c, d }) =>
       d <= NEAR_ROUTE_M &&
       distanceMeters(c, origin) > 150 &&
@@ -467,13 +479,15 @@ Deno.serve(async (req: Request): Promise<Response> => {
       const best = tries.filter((t): t is RouteInfo => t !== null)
         .sort((a, b) => a.durationMinutes - b.durationMinutes)[0];
       if (!best) return null;
-      return {
-        id: c.id,
-        extraMinutes: Math.max(
-          0,
-          Math.round((best.durationMinutes - base.durationMinutes) * 10) / 10,
-        ),
-      };
+      const extra = Math.round((best.durationMinutes - base.durationMinutes) * 10) / 10;
+      // Sanity: extra time cannot exceed going there and back at
+      // 15km/h plus 4 min of turns. Anything beyond is a routing
+      // artefact (wrong road/one-way loop) — drop it, never show +45
+      // under a 5-minute detour.
+      const dRoute = distanceToPolylineMeters(c, base.coordinates);
+      const plausibleMax = (2 * dRoute / 1000) / 15 * 60 + 4;
+      if (extra > Math.max(plausibleMax, maxDetourMinutes)) return null;
+      return { id: c.id, extraMinutes: Math.max(0, extra) };
     }),
   );
 

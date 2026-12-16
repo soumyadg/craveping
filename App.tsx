@@ -20,6 +20,8 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 import placesData from './data/places.json';
 import cityPlacesData from './data/city-places.json';
 import { PlacePhoto, PhotoAttributionFooter } from './components/PlacePhoto';
+import { fetchHours, hoursStatus } from './lib/hours';
+import type { PlaceHours } from './lib/hours';
 import {
   backendSignOut, backendUserFromSession, deleteBackendAccount, mergePinsOnSignIn,
   fetchUserPins, matchReel, saveUserPin, searchPlaceCandidates,
@@ -327,6 +329,16 @@ TaskManager.defineTask(GEOFENCE_TASK, async ({ data, error }: any) => {
     } catch { place = undefined; }
   }
   if (!place) return;
+  // No ping for a closed place.
+  try {
+    const h = await fetchHours({
+      name: place.name, lat: (place as any).lat ?? 0, lng: (place as any).lng ?? 0,
+      address: (place as any).address ?? null,
+      googlePlaceId: (place as any).googlePlaceId ?? null,
+    });
+    const st = hoursStatus(h);
+    if (st && !st.open) return;
+  } catch { /* hours unknown: ping anyway */ }
   await Notifications.scheduleNotificationAsync({
     content: {
       title: 'CravePing',
@@ -768,6 +780,23 @@ function CountRow({ left, right }: { left: string; right?: string }) {
   );
 }
 
+function HoursLine({ p, big = false }: { p: Place; big?: boolean }) {
+  const [label, setLabel] = useState<{ open: boolean; label: string } | null>(null);
+  useEffect(() => {
+    let live = true;
+    fetchHours(p).then((h) => { if (live) setLabel(hoursStatus(h)); });
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.id]);
+  if (!label) return null;
+  return (
+    <Text style={[big ? styles.detailDist : styles.hoursLine,
+      { color: label.open ? C.green : C.accent }]}>
+      {label.open ? '● ' : '○ '}{label.label}
+    </Text>
+  );
+}
+
 function PlaceCard({ p, km, onOpen }: { p: Place; km: number | null; onOpen: (id: number) => void }) {
   return (
     <Pressable onPress={() => onOpen(p.id)} style={styles.card}>
@@ -778,6 +807,7 @@ function PlaceCard({ p, km, onOpen }: { p: Place; km: number | null; onOpen: (id
           {km !== null && <Text style={styles.dist}>{fmtDist(km)}</Text>}
         </View>
         <Text style={styles.meta} numberOfLines={2}>{metaLine(p)}</Text>
+        <HoursLine p={p} />
         <View style={styles.cardFoot}>
           {p.creatorsChoice ? <CreatorBadge /> : <View />}
           <WatchReelButton p={p} small />
@@ -812,6 +842,7 @@ function MapSheet({ p, km, passing, onOpen, onDismiss }: {
         <View style={styles.sheetBody}>
           <Text style={styles.sheetName} numberOfLines={2}>{p.name}</Text>
           <Text style={styles.meta} numberOfLines={1}>{metaLine(p)}</Text>
+          <HoursLine p={p} />
           {km !== null && <Text style={styles.sheetDist}>{fmtDist(km)} away</Text>}
         </View>
       </Pressable>
@@ -992,6 +1023,8 @@ export default function App() {
   const [area, setArea] = useState<string | null>(null);
   const [creatorsOnly, setCreatorsOnly] = useState(false);
   const [hasReel, setHasReel] = useState(false);
+  const [openNowOnly, setOpenNowOnly] = useState(false);
+  const [hoursById, setHoursById] = useState<Record<number, PlaceHours | null>>({});
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [alertsOn, setAlertsOn] = useState(false);
   const [alertRadius, setAlertRadius] = useState(1000); // metres, default 1 km
@@ -1068,6 +1101,10 @@ export default function App() {
       }
       if (creatorsOnly && !p.creatorsChoice) return false;
       if (hasReel && !p.reel) return false;
+      if (openNowOnly) {
+        const st = hoursStatus(hoursById[p.id] ?? null);
+        if (!st?.open) return false;
+      }
       const hay = norm([p.name, p.area ?? '', p.type ?? '', ...p.cuisines].join(' '));
       return words.every((w) => hay.includes(w));
     });
@@ -1076,7 +1113,7 @@ export default function App() {
         distKm(coords.lat, coords.lng, a.lat, a.lng) - distKm(coords.lat, coords.lng, b.lat, b.lng));
     }
     return list;
-  }, [query, cuisine, area, creatorsOnly, hasReel, coords, source, pins, activeMyCity, userPlaces]);
+  }, [query, cuisine, area, creatorsOnly, hasReel, openNowOnly, hoursById, coords, source, pins, activeMyCity, userPlaces]);
 
   // Simulator/far-away GPS (e.g. 12,569 km) must not show as distance:
   // only show km when the user is plausibly near that place's city.
@@ -1085,6 +1122,16 @@ export default function App() {
     const km = distKm(coords.lat, coords.lng, p.lat, p.lng);
     return km <= 100 ? km : null;
   };
+
+  useEffect(() => {
+    if (!openNowOnly) return;
+    let live = true;
+    const all = [...PLACES, ...userPlaces];
+    Promise.all(all.map(async (p) => [p.id, await fetchHours(p)] as const))
+      .then((rows) => { if (live) setHoursById(Object.fromEntries(rows)); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [openNowOnly, userPlaces]);
 
   // Passing alert: nearest pinned place within 1 km, while alerts are on.
   const passingPlace = useMemo(() => {
@@ -1229,6 +1276,19 @@ export default function App() {
     return () => { cancelled = true; subscription?.remove(); };
   }, [navigating]);
 
+  useEffect(() => {
+    if (!route?.detours?.length) return;
+    let live = true;
+    Promise.all(route.detours.map(async (d) => {
+      const place = PLACES_BY_ID.get(d.id);
+      return [d.id, place ? await fetchHours(place) : null] as const;
+    })).then((rows) => {
+      if (live) setHoursById((prev) => ({ ...prev, ...Object.fromEntries(rows) }));
+    }).catch(() => {});
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [route]);
+
   // While alerts are on, keep the position fresh for the in-app passing card.
   useEffect(() => {
     if (!alertsOn) return;
@@ -1261,7 +1321,7 @@ export default function App() {
       return 0;
     }
     await AsyncStorage.setItem(ARMED_KEY, JSON.stringify(Object.fromEntries(
-      nearest20.map((p) => [String(p.id), { id: p.id, name: p.name, reel: p.reel }]),
+      nearest20.map((p) => [String(p.id), { id: p.id, name: p.name, reel: p.reel, googlePlaceId: p.googlePlaceId, lat: p.lat, lng: p.lng, address: p.address }]),
     ))).catch(() => {});
     await Location.startGeofencingAsync(GEOFENCE_TASK, nearest20.map((p) => ({
       identifier: String(p.id), latitude: p.lat, longitude: p.lng,
@@ -1293,9 +1353,15 @@ export default function App() {
       }
       await Location.requestForegroundPermissionsAsync().catch(() => null);
       const bg = await Location.requestBackgroundPermissionsAsync().catch(() => null);
-      if (bg?.status !== 'granted') {
+      if (bg?.status !== 'granted' || notif?.status !== 'granted') {
         setAlertsOn(false); AsyncStorage.setItem(ALERTS_KEY, '0').catch(() => {});
-        setStatus('For background pings, set Location to Always in iPhone Settings.');
+        setStatus('Alerts need Location: Always + Notifications on.');
+        Alert.alert(
+          'Turn on background pings',
+          'iPhone Settings → CravePing → Location: Always, and Notifications: Allow.',
+          [{ text: 'Not now', style: 'cancel' },
+           { text: 'Open Settings', onPress: () => Linking.openSettings() }],
+        );
         return;
       }
       const n = await armGeofences(pins).catch(() => 0);
@@ -1632,6 +1698,7 @@ export default function App() {
             <View style={styles.wrapRow}>
               <Chip label="Creator's Choice" on={creatorsOnly} onPress={() => setCreatorsOnly(!creatorsOnly)} />
               <Chip label="Has reel" on={hasReel} onPress={() => setHasReel(!hasReel)} />
+              <Chip label="Open now" on={openNowOnly} onPress={() => setOpenNowOnly(!openNowOnly)} />
             </View>
             <Pressable style={[styles.btnLightWide, styles.menuCta]} onPress={() => setMenuOpen(false)}>
               <Text style={styles.btnLightText}>Show {results.length} places</Text>
@@ -1676,15 +1743,18 @@ export default function App() {
     );
   }
 
-  const startRoute = async (override?: { index: number; text: string } | { stops: string[] }) => {
+  const startRoute = async (override?: { index: number; text: string } | { stops: (string | { name: string; lat: number; lng: number })[] }) => {
     setSuggestions(null);
     const effective = override && 'stops' in override
       ? override.stops
       : override
         ? stops.map((t, j) => (j === override.index ? override.text : t))
         : stops;
-    const stopTexts = effective.map((t) => t.trim()).filter(Boolean).slice(0, 4);
-    const destination = stopTexts[stopTexts.length - 1] ?? '';
+    const stopTexts = effective
+      .map((t) => (typeof t === 'string' ? t.trim() : t))
+      .filter(Boolean).slice(0, 4);
+    const lastStop = stopTexts[stopTexts.length - 1];
+    const destination = typeof lastStop === 'string' ? lastStop : lastStop?.name ?? '';
     if (!destination) { setRouteMsg('Type a destination first.'); return; }
     if (routeLoading) return;
     if (!ROUTE_PROXY_URL) {
@@ -1757,16 +1827,15 @@ export default function App() {
   // destination (or route straight to it if no route yet), then redraw.
   // Other places within the detour limit stay armed for pings.
   function rerouteThrough(place: Place) {
-    const label = place.address
-      ? `${place.name}, ${place.address}`
-      : `${place.name}, ${place.area ?? 'Kolkata'}, Kolkata`;
+    // Exact coordinates, never a text search: "Chinatown Eatery,
+    // Kolkata" text-resolved to Tangra and added 45 minutes.
+    const via = { name: place.name, lat: place.lat, lng: place.lng };
     const current = stops.map((t) => t.trim()).filter(Boolean);
-    let next: string[];
-    if (!route || current.length === 0) next = [label];
-    else if (current.some((t) => t.toLowerCase().includes(place.name.toLowerCase()))) next = current;
-    else if (current.length < 4) next = [...current.slice(0, -1), label, current[current.length - 1]];
-    else next = [...current.slice(0, 2), label, current[current.length - 1]];
-    setStops(next);
+    const next: (string | typeof via)[] = !route || current.length === 0
+      ? [via]
+      : current.length < 4
+        ? [...current.slice(0, -1), via, current[current.length - 1]]
+        : [...current.slice(0, 2), via, current[current.length - 1]];
     setTab('map');
     setSub(null);
     setSelectedId(null);
@@ -1936,6 +2005,12 @@ export default function App() {
     const detourPlaces = route
       ? route.detours
         .filter((d) => d.extraMinutes <= detour)
+        .filter((d) => {
+          const h = hoursById[d.id];
+          if (!h) return true; // unknown hours: show, HoursLine labels it
+          const st = hoursStatus(h, new Date(Date.now() + (d.extraMinutes + 10) * 60000));
+          return !st || st.open;
+        })
         .map((d) => ({ place: PLACES_BY_ID.get(d.id), extra: d.extraMinutes }))
         .filter((d): d is { place: Place; extra: number } => !!d.place)
         .filter((d) => source !== 'mine' || pins.includes(d.place.id))
@@ -2234,6 +2309,7 @@ export default function App() {
                       <View style={styles.flex}>
                         <Text style={styles.detourName} numberOfLines={1}>{place.name}</Text>
                         <Text style={styles.meta} numberOfLines={1}>{metaLine(place)}</Text>
+                        <HoursLine p={place} />
                       </View>
                       <Text style={styles.detourExtra}>+{Math.max(0, Math.round(extra))} min</Text>
                       <View style={styles.detourBtnCol}>
@@ -2505,6 +2581,7 @@ export default function App() {
           {p.creatorsChoice && <CreatorBadge />}
           <Text style={styles.detailName}>{p.name}</Text>
           <Text style={styles.detailMeta}>{metaLine(p)}</Text>
+          <HoursLine p={p} big />
           {km !== null && <Text style={styles.detailDist}>{fmtDist(km)} away</Text>}
           <View style={styles.addressCard}>
             <Text style={styles.addressLabel}>ADDRESS</Text>
@@ -2915,6 +2992,7 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   name: { color: C.text, fontSize: 16, fontWeight: '600', letterSpacing: -0.2, flex: 1 },
   dist: { color: C.accent, fontSize: 14, fontWeight: '600', fontVariant: ['tabular-nums'] },
   meta: { color: C.textSub, fontSize: 13, lineHeight: 18, marginTop: 4 },
+  hoursLine: { fontSize: 12, fontWeight: '700', marginTop: 3 },
   cardFoot: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, gap: 8,
   },
