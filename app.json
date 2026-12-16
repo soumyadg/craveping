@@ -35,7 +35,10 @@
     "web": {
       "favicon": "./assets/favicon.png"
     },
-    "scheme": "craveping",
+    "scheme": [
+      "craveping",
+      "com.googleusercontent.apps.701741965620-itf5olv9kg6rf5djguoilu40oqf16o0l"
+    ],
     "plugins": [
       [
         "expo-location",
@@ -55,7 +58,14 @@
       ],
       "expo-web-browser",
       "expo-apple-authentication",
-      "expo-dev-client"
+      "expo-dev-client",
+      [
+        "react-native-maps",
+        {
+          "iosGoogleMapsApiKey": "REPLACE_WITH_IOS_MAPS_SDK_KEY"
+        }
+      ],
+      "expo-video"
     ],
     "extra": {
       "eas": {

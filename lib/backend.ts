@@ -10,12 +10,14 @@
 // The service_role key and the Google Places key never go in the app.
 
 import 'react-native-url-polyfill/auto';
+import { classifyFood, cityFromAddress } from './classify';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import type { Session, SupabaseClient, User } from '@supabase/supabase-js';
 
-const SUPABASE_URL = (process.env.EXPO_PUBLIC_SUPABASE_URL ?? '').trim();
-const SUPABASE_ANON_KEY = (process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? '').trim();
+const SUPABASE_URL = (process.env.EXPO_PUBLIC_SUPABASE_URL ?? 'https://bnqusyqyiwycpgflifwx.supabase.co').trim();
+// Publishable key: public by design, RLS protects the data.
+const SUPABASE_ANON_KEY = (process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? 'sb_publishable_YeWufnkUJcK7KDneGTndyw_8nFwIB_b').trim();
 
 export const supabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_ANON_KEY);
 
@@ -26,6 +28,7 @@ export const supabase: SupabaseClient | null = supabaseConfigured
         autoRefreshToken: true,
         persistSession: true,
         detectSessionInUrl: false,
+        flowType: 'pkce',
       },
     })
   : null;
@@ -97,6 +100,9 @@ export type SyncPlace = {
   reel: string | null;
   address: string | null;
   googlePlaceId: string | null;
+  city?: string | null;
+  cuisines?: string[];
+  type?: string | null;
 };
 
 type QueueOp = { userId: string; placeId: number; op: 'pin' | 'unpin' };
@@ -139,6 +145,11 @@ async function remotePin(userId: string, place: SyncPlace): Promise<void> {
         ? place.reel
         : null,
     source: 'curated',
+    // City tab + food types, classified automatically on every pin.
+    city: place.city ?? cityFromAddress(place.address) ?? 'Kolkata',
+    cuisines: place.cuisines?.length
+      ? place.cuisines
+      : classifyFood({ name: place.name, type: place.type, address: place.address }),
   });
   // 23505 = already pinned (unique user+place): that is success.
   if (error && error.code !== '23505') throw error;
@@ -231,4 +242,26 @@ export async function mergePinsOnSignIn(
   } catch {
     return null;
   }
+}
+
+
+export type UserPinRow = {
+  id: string; place_id: number | null; google_place_id: string | null;
+  name: string; address: string | null; lat: number; lng: number;
+  reel_url: string | null; source: string; city: string | null;
+  country: string | null; cuisines: string[] | null;
+};
+
+// Places the user added themselves (shared reel / manual), as opposed
+// to curated pins. These carry their own city + food types, so a
+// single added place in a new city creates that city's tab.
+export async function fetchUserPins(userId: string): Promise<UserPinRow[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .from('pins')
+    .select('id, place_id, google_place_id, name, address, lat, lng, reel_url, source, city, country, cuisines')
+    .eq('user_id', userId)
+    .is('place_id', null);
+  if (error) return [];
+  return (data ?? []) as UserPinRow[];
 }

@@ -58,3 +58,5 @@ credentials*.json
 # build artifacts
 build/
 coverage/
+
+*.bak*

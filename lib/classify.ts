@@ -1,0 +1,82 @@
+// Canonical food types (the Explore/My Places chips) and the automatic
+// classifier every added place goes through. A place can carry up to
+// two types. Keep this list in sync with the pins.cuisines check in
+// supabase/migrations/20261214000000_city_and_cuisines.sql.
+export const FOOD_TYPES = [
+  'Bakery/Desserts', 'Bars/Cocktails', 'Bengali', 'Cafe/Coffee',
+  'Chinese', 'Continental', 'Greek/Mediterranean', 'Indo-Chinese',
+  'Italian', 'Japanese', 'Korean', 'Mughlai', 'North Indian',
+  'South Indian', 'Street Food', 'Thai',
+] as const;
+export type FoodType = (typeof FOOD_TYPES)[number];
+
+// Ordered: specific cuisines first, generic cafe/bar later, so
+// "Korean cafe" is Korean + Cafe/Coffee, not just Cafe/Coffee.
+const RULES: [FoodType, RegExp][] = [
+  ['Japanese', /\b(sushi|ramen|izakaya|omakase|yakitori|udon|soba|japanese|wasabi|wasabee|sakuya|akira|yokocho)\b/],
+  ['Korean', /\b(korean|bibimbap|kimchi|bulgogi|gochujang|k-?bbq)\b/],
+  ['Thai', /\b(thai|pad thai|tom yum|som tum)\b/],
+  ['Italian', /\b(italian|pizza|pasta|trattoria|osteria|gelato|tiramisu|risotto)\b/],
+  ['Greek/Mediterranean', /\b(greek|mediterranean|mezze|hummus|falafel|shawarma|lebanese|turkish|marrakech|moroccan)\b/],
+  ['South Indian', /\b(south indian|dosa|idli|uttapam|thindi|appam|malabar|kerala|chettinad)\b/],
+  ['Bengali', /\b(bengali|mishti|rosogolla|rasgulla|sandesh|ilish|hilsa|kosha|bangladeshi|dhakai|rajbari|baari|bhoj|babumoshai)\b/],
+  ['Mughlai', /\b(mughlai|biryani|kebab|kabab|nihari|awadhi|dastarkhwan|mezban|riwaayat|kaafila|jharokha|sufia)\b/],
+  ['Indo-Chinese', /\b(indo[- ]?chinese|hakka|manchurian|chowmein|chilli chicken|schezwan|szechuan)\b/],
+  ['Chinese', /\b(chinese|dim ?sum|dumpling|momo|bao|wonton|chinatown|ming|pou chong|sichuan|cantonese)\b/],
+  ['North Indian', /\b(north indian|punjabi|tandoor|dhaba|butter chicken|paneer|durbaar|chaat.*restaurant)\b/],
+  ['Street Food', /\b(street food|chaat|puchka|phuchka|golgappa|litti|stalls?|vendor|rolls?|kathi|food on wheels|food truck)\b/],
+  ['Bakery/Desserts', /\b(bakery|patisserie|dessert|cake|pastry|mishti|ice ?cream|gelato|confection|bakeshop|sweet)\b/],
+  ['Bars/Cocktails', /\b(bar|cocktail|brewery|brews?|pub|lounge|club|rooftop bar|speakeasy|tavern)\b/],
+  ['Cafe/Coffee', /\b(cafe|café|coffee|roastery|espresso|bistro|brunch|starbucks|croffee)\b/],
+  ['Continental', /\b(continental|burger|steak|grill|european|french|bistro|diner|sandwich|pancake|waffle)\b/],
+];
+
+export function classifyFood(input: {
+  name?: string | null;
+  type?: string | null;
+  address?: string | null;
+  googleTypes?: string[] | null;
+  description?: string | null;
+}): FoodType[] {
+  const hay = [input.name, input.type, input.description,
+    ...(input.googleTypes ?? [])].filter(Boolean).join(' ').toLowerCase();
+  const found: FoodType[] = [];
+  for (const [foodType, re] of RULES) {
+    if (re.test(hay) && !found.includes(foodType)) found.push(foodType);
+    if (found.length === 2) break;
+  }
+  // Google place types that map directly.
+  if (found.length === 0 && input.googleTypes?.includes('bakery')) found.push('Bakery/Desserts');
+  if (found.length === 0 && input.googleTypes?.includes('bar')) found.push('Bars/Cocktails');
+  if (found.length === 0 && input.googleTypes?.includes('cafe')) found.push('Cafe/Coffee');
+  // Everything edible lands somewhere; Continental is the catch-all.
+  if (found.length === 0) found.push('Continental');
+  return found;
+}
+
+// City from Google Places addressComponents (locality first). Any city
+// in the world works; there is no fixed list.
+export function cityFromAddressComponents(
+  components: { longText?: string; types?: string[] }[] | null | undefined,
+): string | null {
+  if (!components) return null;
+  for (const kind of ['locality', 'postal_town', 'administrative_area_level_2', 'administrative_area_level_1']) {
+    const hit = components.find((c) => c.types?.includes(kind));
+    if (hit?.longText) return hit.longText;
+  }
+  return null;
+}
+
+// Fallback when only a formatted address exists: the segment before
+// the postcode/country, e.g. "..., Tokyo 100-0001, Japan" -> Tokyo.
+export function cityFromAddress(address: string | null | undefined): string | null {
+  if (!address) return null;
+  if (/kolkata|calcutta/i.test(address)) return 'Kolkata';
+  const parts = address.split(',').map((s) => s.trim()).filter(Boolean);
+  for (let i = parts.length - 1; i >= 0; i -= 1) {
+    const cleaned = parts[i].replace(/\b\d{3,}(-\d+)?\b/g, '').trim();
+    if (cleaned && !/^(india|japan|usa|united states|uk|united kingdom|france|canada|sweden|uae|singapore)$/i.test(cleaned)
+      && cleaned.split(' ').length <= 3 && !/\d/.test(cleaned)) return cleaned;
+  }
+  return null;
+}

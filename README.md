@@ -4,6 +4,8 @@ Expo / React Native. Explore (curated Kolkata places) + My Pins
 (Apple/Google login, paste-a-reel pinning, 1km passing alerts
 from your pins only).
 
+The marketing website (static HTML, craveping.com) lives in `website/`.
+
 ## Login (Apple / Google)
 
 My Pins uses **Continue with Apple** (iOS, native

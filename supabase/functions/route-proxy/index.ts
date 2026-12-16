@@ -1,0 +1,493 @@
+// CravePing route + detour proxy (Supabase Edge Function).
+//
+// The app (App.tsx, Map tab) POSTs JSON here:
+//   {
+//     origin: { lat, lng },
+//     destination: "Desun Hospital",        // free text, resolved below
+//     maxDetourMinutes: 10,                 // capped at 15
+//     places: [{ id, lat, lng }, ...]       // candidate places, max 250
+//   }
+//
+// Response 200:
+//   {
+//     destination: { name, lat, lng },
+//     durationMinutes, distanceKm,
+//     coordinates: [{ latitude, longitude }, ...],  // decoded polyline
+//     detours: [{ id, extraMinutes }, ...]          // sorted, <= max
+//   }
+//
+// How it works:
+//   1. Places API (New) Text Search resolves the destination text,
+//      biased to Kolkata.
+//   2. Routes API computeRoutes (traffic-aware) gives the base route.
+//   3. Candidate places within ~2.5 km of the route polyline (max 8
+//      nearest) each get a via-route; extraMinutes = via - base.
+//
+// The Google SERVER key lives ONLY in Supabase secrets:
+//   GOOGLE_ROUTES_API_KEY  (preferred; restrict it to Routes API +
+//                           Places API (New), no app restriction —
+//                           it is called server-to-server)
+//   GOOGLE_PLACES_API_KEY  (fallback, same secret photo-proxy uses;
+//                           only works if that key is also allowed
+//                           Routes API and is not app-restricted)
+// Never put this key in the app or in app.json. The iOS Maps SDK key
+// in app.json is a different, app-restricted key and will NOT work
+// here (Google rejects app-restricted keys for server calls).
+
+const GOOGLE_KEY =
+  Deno.env.get("GOOGLE_ROUTES_API_KEY") ??
+  Deno.env.get("GOOGLE_PLACES_API_KEY") ??
+  "";
+
+const PLACES_BASE = "https://places.googleapis.com/v1";
+const ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes";
+
+// Kolkata bias for destination search (same centre as the app map).
+const KOLKATA = { latitude: 22.5726, longitude: 88.3639 };
+const SEARCH_BIAS_RADIUS_M = 50_000;
+
+const MAX_PLACES = 250;
+const MAX_DETOUR_CAP_MIN = 20;
+const NEAR_ROUTE_M = 2_500;
+const MAX_VIA_ROUTES = 20;
+
+const corsHeaders: Record<string, string> = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Headers":
+    "authorization, x-client-info, apikey, content-type",
+};
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      ...corsHeaders,
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
+// Best-effort per-IP rate limit (same approach as photo-proxy): edge
+// isolates are ephemeral, so this is abuse friction, not a hard
+// quota. Routes calls cost money — keep a Google Cloud budget alert
+// and per-API quota as the real backstop. 30/min is far above a
+// person tapping "Start route".
+const RATE_LIMIT_PER_MINUTE = 30;
+const AUTOCOMPLETE_RATE_LIMIT_PER_MINUTE = 120;
+const hits = new Map<string, { count: number; windowStart: number }>();
+
+function rateLimited(req: Request, limit = RATE_LIMIT_PER_MINUTE, bucket = ""): boolean {
+  const ip = bucket +
+    (req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown");
+  const now = Date.now();
+  const entry = hits.get(ip);
+  if (!entry || now - entry.windowStart >= 60_000) {
+    hits.set(ip, { count: 1, windowStart: now });
+    if (hits.size > 10_000) hits.clear();
+    return false;
+  }
+  entry.count += 1;
+  return entry.count > limit;
+}
+
+type LatLng = { lat: number; lng: number };
+type Candidate = { id: number; lat: number; lng: number };
+
+const isFiniteNum = (v: unknown): v is number =>
+  typeof v === "number" && Number.isFinite(v);
+const validLatLng = (lat: unknown, lng: unknown): boolean =>
+  isFiniteNum(lat) && isFiniteNum(lng) &&
+  Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+
+function distanceMeters(a: LatLng, b: LatLng): number {
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const dLat = rad(b.lat - a.lat);
+  const dLng = rad(b.lng - a.lng);
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+  return 6_371_000 * 2 * Math.asin(Math.sqrt(h));
+}
+
+// Distance from a point to a polyline (segment-wise, locally flat
+// projection — plenty accurate at city scale).
+function distanceToPolylineMeters(
+  p: LatLng,
+  line: { latitude: number; longitude: number }[],
+): number {
+  if (!line.length) return Infinity;
+  const kx = 111_320 * Math.cos((p.lat * Math.PI) / 180);
+  const ky = 110_540;
+  const px = p.lng * kx;
+  const py = p.lat * ky;
+  let best = Infinity;
+  for (let i = 0; i < line.length; i++) {
+    const ax = line[i].longitude * kx;
+    const ay = line[i].latitude * ky;
+    const b = line[Math.min(i + 1, line.length - 1)];
+    const bx = b.longitude * kx;
+    const by = b.latitude * ky;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    const t = lenSq === 0
+      ? 0
+      : Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+    const cx = ax + t * dx;
+    const cy = ay + t * dy;
+    best = Math.min(best, Math.hypot(px - cx, py - cy));
+    if (best === 0) break;
+  }
+  return best;
+}
+
+// Decode a Google encoded polyline (precision 5, as Routes returns).
+function decodePolyline(
+  encoded: string,
+): { latitude: number; longitude: number }[] {
+  const points: { latitude: number; longitude: number }[] = [];
+  let index = 0;
+  let lat = 0;
+  let lng = 0;
+  while (index < encoded.length) {
+    for (const which of ["lat", "lng"] as const) {
+      let shift = 0;
+      let result = 0;
+      let byte: number;
+      do {
+        if (index >= encoded.length) return points;
+        byte = encoded.charCodeAt(index++) - 63;
+        result |= (byte & 0x1f) << shift;
+        shift += 5;
+      } while (byte >= 0x20);
+      const delta = result & 1 ? ~(result >> 1) : result >> 1;
+      if (which === "lat") lat += delta;
+      else lng += delta;
+    }
+    points.push({ latitude: lat / 1e5, longitude: lng / 1e5 });
+  }
+  return points;
+}
+
+async function resolveDestination(
+  text: string,
+): Promise<{ name: string; lat: number; lng: number } | null> {
+  const res = await fetch(`${PLACES_BASE}/places:searchText`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Goog-Api-Key": GOOGLE_KEY,
+      "X-Goog-FieldMask": "places.displayName,places.location,places.formattedAddress",
+    },
+    body: JSON.stringify({
+      textQuery: text,
+      pageSize: 1,
+      locationBias: {
+        circle: { center: KOLKATA, radius: SEARCH_BIAS_RADIUS_M },
+      },
+    }),
+  });
+  if (!res.ok) {
+    // Log status only — never the key or request headers.
+    console.error(`Places searchText -> ${res.status}`);
+    return null;
+  }
+  const data = await res.json().catch(() => null) as {
+    places?: {
+      displayName?: { text?: string };
+      formattedAddress?: string;
+      location?: { latitude?: number; longitude?: number };
+    }[];
+  } | null;
+  const place = data?.places?.[0];
+  const lat = place?.location?.latitude;
+  const lng = place?.location?.longitude;
+  if (!validLatLng(lat, lng)) return null;
+  return {
+    name: place?.displayName?.text ?? place?.formattedAddress ?? text,
+    lat: lat as number,
+    lng: lng as number,
+  };
+}
+
+type RouteInfo = {
+  durationMinutes: number;
+  distanceKm: number;
+  coordinates: { latitude: number; longitude: number }[];
+};
+
+async function computeRoute(
+  origin: LatLng,
+  stops: LatLng[],
+  viaInsert?: { point: LatLng; index: number },
+  withPolyline = false,
+): Promise<RouteInfo | null> {
+  const waypoint = (p: LatLng) => ({
+    location: { latLng: { latitude: p.lat, longitude: p.lng } },
+  });
+  const destination = stops[stops.length - 1];
+  const intermediates: unknown[] = stops.slice(0, -1).map(waypoint);
+  if (viaInsert) {
+    intermediates.splice(viaInsert.index, 0, { ...waypoint(viaInsert.point), via: true });
+  }
+  const res = await fetch(ROUTES_URL, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Goog-Api-Key": GOOGLE_KEY,
+      "X-Goog-FieldMask": withPolyline
+        ? "routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline"
+        : "routes.duration,routes.distanceMeters",
+    },
+    body: JSON.stringify({
+      origin: waypoint(origin),
+      destination: waypoint(destination),
+      ...(intermediates.length ? { intermediates } : {}),
+      travelMode: "DRIVE",
+      routingPreference: "TRAFFIC_AWARE",
+      computeAlternativeRoutes: false,
+      languageCode: "en",
+      units: "METRIC",
+    }),
+  });
+  if (!res.ok) {
+    console.error(`Routes computeRoutes -> ${res.status}`);
+    return null;
+  }
+  const data = await res.json().catch(() => null) as {
+    routes?: {
+      duration?: string; // e.g. "1234s"
+      distanceMeters?: number;
+      polyline?: { encodedPolyline?: string };
+    }[];
+  } | null;
+  const route = data?.routes?.[0];
+  const seconds = route?.duration ? parseFloat(route.duration) : NaN;
+  if (!route || !Number.isFinite(seconds)) return null;
+  return {
+    durationMinutes: seconds / 60,
+    distanceKm: (route.distanceMeters ?? 0) / 1000,
+    coordinates: route.polyline?.encodedPolyline
+      ? decodePolyline(route.polyline.encodedPolyline)
+      : [],
+  };
+}
+
+
+// Google Places Autocomplete (New), biased to Kolkata. The app sends
+// { action: "autocomplete", input, sessionToken, origin } while the
+// user types a destination; returns up to 5 suggestions.
+async function autocomplete(
+  input: string,
+  sessionToken: unknown,
+  origin: LatLng,
+): Promise<{ main: string; secondary: string; text: string }[]> {
+  const token = typeof sessionToken === "string" &&
+      /^[A-Za-z0-9_-]{1,36}$/.test(sessionToken)
+    ? sessionToken
+    : undefined;
+  const res = await fetch(`${PLACES_BASE}/places:autocomplete`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Goog-Api-Key": GOOGLE_KEY,
+      "X-Goog-FieldMask":
+        "suggestions.placePrediction.text.text," +
+        "suggestions.placePrediction.structuredFormat," +
+        "suggestions.queryPrediction.text.text," +
+        "suggestions.queryPrediction.structuredFormat",
+    },
+    body: JSON.stringify({
+      input,
+      ...(token ? { sessionToken: token } : {}),
+      languageCode: "en",
+      regionCode: "in",
+      includedRegionCodes: ["in"],
+      locationBias: {
+        circle: {
+          center: { latitude: origin.lat, longitude: origin.lng },
+          radius: SEARCH_BIAS_RADIUS_M,
+        },
+      },
+    }),
+  });
+  if (!res.ok) {
+    console.error(`Places autocomplete -> ${res.status}`);
+    return [];
+  }
+  const data = await res.json().catch(() => null) as {
+    suggestions?: {
+      placePrediction?: {
+        text?: { text?: string };
+        structuredFormat?: {
+          mainText?: { text?: string };
+          secondaryText?: { text?: string };
+        };
+      };
+      queryPrediction?: {
+        text?: { text?: string };
+        structuredFormat?: {
+          mainText?: { text?: string };
+          secondaryText?: { text?: string };
+        };
+      };
+    }[];
+  } | null;
+  return (data?.suggestions ?? []).flatMap((sug) => {
+    const pred = sug.placePrediction ?? sug.queryPrediction;
+    const text = pred?.text?.text?.trim();
+    if (!text) return [];
+    return [{
+      main: pred?.structuredFormat?.mainText?.text?.trim() || text,
+      secondary: pred?.structuredFormat?.secondaryText?.text?.trim() ?? "",
+      text,
+    }];
+  }).slice(0, 5);
+}
+
+Deno.serve(async (req: Request): Promise<Response> => {
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
+  }
+  if (req.method !== "POST") {
+    return json({ error: "method_not_allowed" }, 405);
+  }
+  if (!GOOGLE_KEY) {
+    console.error(
+      "GOOGLE_ROUTES_API_KEY / GOOGLE_PLACES_API_KEY secret is not set",
+    );
+    return json({ error: "not_configured" }, 500);
+  }
+  const body = await req.json().catch(() => null) as {
+    action?: unknown;
+    input?: unknown;
+    sessionToken?: unknown;
+    origin?: { lat?: unknown; lng?: unknown };
+    destination?: unknown;
+    stops?: unknown;
+    maxDetourMinutes?: unknown;
+    places?: unknown;
+  } | null;
+  if (!body) return json({ error: "bad_json" }, 400);
+
+  if (body.action === "autocomplete") {
+    if (rateLimited(req, AUTOCOMPLETE_RATE_LIMIT_PER_MINUTE, "ac:")) {
+      return json({ error: "rate_limited" }, 429);
+    }
+    const input = typeof body.input === "string" ? body.input.trim() : "";
+    if (input.length < 2 || input.length > 100) {
+      return json({ suggestions: [] });
+    }
+    const bias = validLatLng(body.origin?.lat, body.origin?.lng)
+      ? { lat: body.origin?.lat as number, lng: body.origin?.lng as number }
+      : { lat: KOLKATA.latitude, lng: KOLKATA.longitude };
+    return json({ suggestions: await autocomplete(input, body.sessionToken, bias) });
+  }
+
+  if (rateLimited(req)) {
+    return json({ error: "rate_limited" }, 429);
+  }
+
+  const originLat = body.origin?.lat;
+  const originLng = body.origin?.lng;
+  if (!validLatLng(originLat, originLng)) {
+    return json({ error: "bad_origin" }, 400);
+  }
+  const origin: LatLng = { lat: originLat as number, lng: originLng as number };
+
+  // Up to 4 stops (A-B-C-D); the last one is the destination.
+  // Older app versions send a single `destination` string.
+  const stopTexts = (Array.isArray(body.stops) ? body.stops : [body.destination])
+    .filter((t): t is string => typeof t === "string")
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .slice(0, 4);
+  if (!stopTexts.length || stopTexts.some((t) => t.length > 200)) {
+    return json({ error: "bad_destination" }, 400);
+  }
+
+  const requested = isFiniteNum(body.maxDetourMinutes)
+    ? body.maxDetourMinutes
+    : 5;
+  const maxDetourMinutes = Math.max(
+    0,
+    Math.min(MAX_DETOUR_CAP_MIN, requested),
+  );
+
+  const rawPlaces = Array.isArray(body.places) ? body.places : [];
+  const candidates: Candidate[] = [];
+  for (const p of rawPlaces.slice(0, MAX_PLACES)) {
+    const c = p as { id?: unknown; lat?: unknown; lng?: unknown };
+    if (isFiniteNum(c?.id) && validLatLng(c.lat, c.lng)) {
+      candidates.push({
+        id: c.id,
+        lat: c.lat as number,
+        lng: c.lng as number,
+      });
+    }
+  }
+
+  const stops: { name: string; lat: number; lng: number }[] = [];
+  for (const text of stopTexts) {
+    const stop = await resolveDestination(text);
+    if (!stop) {
+      return json({ error: "destination_not_found", stop: text }, 404);
+    }
+    stops.push(stop);
+  }
+  const destination = stops[stops.length - 1];
+
+  const base = await computeRoute(origin, stops, undefined, true);
+  if (!base || base.coordinates.length < 2) {
+    return json({ error: "route_failed" }, 502);
+  }
+
+  // Only places plausibly on the way get a (paid) via-route call:
+  // within ~2.5 km of the polyline, nearest 20 first. Also skip places
+  // basically at the origin/destination — detour there is ~0 and the
+  // via-route adds nothing.
+  const near = candidates
+    .map((c) => ({ c, d: distanceToPolylineMeters(c, base.coordinates) }))
+    .filter(({ c, d }) =>
+      d <= NEAR_ROUTE_M &&
+      distanceMeters(c, origin) > 150 &&
+      stops.every((st) => distanceMeters(c, st) > 150)
+    )
+    .sort((a, b) => a.d - b.d)
+    .slice(0, MAX_VIA_ROUTES);
+
+  const viaResults = await Promise.all(
+    near.map(async ({ c }) => {
+      // Try the food place on each leg; keep the cheapest insertion.
+      const tries = await Promise.all(
+        stops.map((_, index) => computeRoute(origin, stops, { point: c, index })),
+      );
+      const best = tries.filter((t): t is RouteInfo => t !== null)
+        .sort((a, b) => a.durationMinutes - b.durationMinutes)[0];
+      if (!best) return null;
+      return {
+        id: c.id,
+        extraMinutes: Math.max(
+          0,
+          Math.round((best.durationMinutes - base.durationMinutes) * 10) / 10,
+        ),
+      };
+    }),
+  );
+
+  const detours = viaResults
+    .filter((d): d is { id: number; extraMinutes: number } => d !== null)
+    .filter((d) => d.extraMinutes <= maxDetourMinutes)
+    .sort((a, b) => a.extraMinutes - b.extraMinutes);
+
+  return json({
+    destination,
+    stops,
+    durationMinutes: Math.round(base.durationMinutes * 10) / 10,
+    distanceKm: Math.round(base.distanceKm * 100) / 100,
+    coordinates: base.coordinates,
+    detours,
+  });
+});

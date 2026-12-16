@@ -9,3 +9,12 @@ project_id = "bnqusyqyiwycpgflifwx"
 # function rate-limits per IP. Keep a Google Cloud budget alert on.
 [functions.photo-proxy]
 verify_jwt = false
+
+# Route proxy is public for the same reason as photo-proxy: guests use
+# the Map tab (destination + detours) before logging in. It validates
+# inputs, caps candidate places, rate-limits per IP, and the Google
+# server key (GOOGLE_ROUTES_API_KEY secret, falling back to
+# GOOGLE_PLACES_API_KEY) never leaves Supabase. Routes calls cost
+# money — keep a Google Cloud budget alert + quota on.
+[functions.route-proxy]
+verify_jwt = false

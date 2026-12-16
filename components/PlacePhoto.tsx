@@ -5,7 +5,7 @@ import { Image, Linking, StyleSheet, Text, View } from 'react-native';
 // stored, or cached to disk. The Google API key stays server-side; the app
 // only knows the proxy URL. Unset proxy / no photo / error => monogram.
 // Contract: see README.md "Google Places photos".
-const PROXY = (process.env.EXPO_PUBLIC_CRAVEPING_PHOTO_PROXY_URL ?? '').replace(/\/$/, '');
+const PROXY = (process.env.EXPO_PUBLIC_CRAVEPING_PHOTO_PROXY_URL || 'https://bnqusyqyiwycpgflifwx.supabase.co/functions/v1/photo-proxy').replace(/\/$/, '');
 
 export type PhotoPlace = {
   name: string; lat: number; lng: number;

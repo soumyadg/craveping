@@ -1,0 +1,83 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Map — CravePing</title><meta name="description" content="CravePing — your saved places, on the way. Save a food reel, pin the place, get pinged when you pass by.">
+<link rel="icon" type="image/png" href="favicon.png?v=8"><link rel="apple-touch-icon" href="apple-touch-icon.png?v=8"><link rel="stylesheet" href="style.css?v=63"></head><body>
+<header><div class="wrap"><nav><a href="index.html" style="flex:none;line-height:0"><img src="logo.png" alt="CravePing" style="height:44px;width:auto;display:block"></a><div class="links"><a class="" href="index.html">Home</a><a class="" href="how-it-works.html">How it works</a><span class="drop"><a class="" href="explore.html">Explore ▾</a><span class="menu"><a href="explore.html" class="city on"><span>Kolkata <i style="font-style:normal;color:#4ade80;font-size:12px">Live</i></span><span>Add yours</span></a><a href="explore-london.html" class="city"><span>London <i style="font-style:normal;color:#4ade80;font-size:12px">Live</i></span><span>Add yours</span></a><a href="explore-paris.html" class="city"><span>Paris <i style="font-style:normal;color:#4ade80;font-size:12px">Live</i></span><span>Add yours</span></a><a href="explore-los-angeles.html" class="city"><span>Los Angeles <i style="font-style:normal;color:#4ade80;font-size:12px">Live</i></span><span>Add yours</span></a><a href="explore-san-francisco.html" class="city"><span>San Francisco <i style="font-style:normal;color:#4ade80;font-size:12px">Live</i></span><span>Add yours</span></a><a href="explore-stockholm.html" class="city"><span>Stockholm <i style="font-style:normal;color:#4ade80;font-size:12px">Live</i></span><span>Add yours</span></a><a href="explore-toronto.html" class="city"><span>Toronto <i style="font-style:normal;color:#4ade80;font-size:12px">Live</i></span><span>Add yours</span></a><a href="explore-mumbai.html" class="city"><span>Mumbai <i style="font-style:normal;color:#4ade80;font-size:12px">Live</i></span><span>Add yours</span></a><a href="explore-delhi.html" class="city"><span>Delhi <i style="font-style:normal;color:#4ade80;font-size:12px">Live</i></span><span>Add yours</span></a><a href="explore-bengaluru.html" class="city"><span>Bengaluru <i style="font-style:normal;color:#4ade80;font-size:12px">Live</i></span><span>Add yours</span></a></span></span><a class="on" href="map.html">Map</a><a class="" href="creators.html">Creators</a><a class="" href="about.html">About</a><a class="cta" href="support.html#waitlist">Get the app</a><button id="themeToggle" aria-label="Toggle light and dark mode">☀</button></div></nav></div></header>
+
+<div class="pagehero"><div class="wrap"><div class="eyebrow">Map</div>
+<h1 style="font-size:clamp(36px,5vw,56px)">CravePing <em>places.</em></h1>
+<div class="search"><span class="a">A</span><input id="q" placeholder="Search destination, area or food"><button class="go" id="go">▶</button></div>
+<div class="chips citychips" id="cityChips"></div>
+<div class="chips"><button class="chip" id="near">◎ Near me</button></div>
+<div id="map"></div><div class="card detail" id="detail"></div>
+</div></div>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="places.js?v=7"></script><script src="cities.js?v=1"></script><script>
+const map=L.map('map').setView([22.5626,88.4039],12);
+const tileOpts={attribution:'&copy; OpenStreetMap contributors &copy; CARTO',subdomains:'abcd',maxZoom:20};
+const darkTiles=L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',tileOpts);
+const lightTiles=L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',tileOpts);
+let savedTheme='dark';try{savedTheme=localStorage.getItem('craveping.theme')||'dark';}catch(e){}
+(savedTheme==='light'?lightTiles:darkTiles).addTo(map);
+new MutationObserver(()=>{const light=document.body.classList.contains('light');
+  if(light&&!map.hasLayer(lightTiles)){map.removeLayer(darkTiles);lightTiles.addTo(map);}
+  if(!light&&!map.hasLayer(darkTiles)){map.removeLayer(lightTiles);darkTiles.addTo(map);}
+}).observe(document.body,{attributes:true,attributeFilter:['class']});
+const icon=g=>L.divIcon({className:'',html:'<div class="pin'+(g?' gold':'')+'"></div>',iconSize:[16,16],iconAnchor:[8,14]});
+const markers={};
+function show(p){const d=document.getElementById('detail');
+d.innerHTML=(p.creatorsChoice?'<div class="badge">★ Creator\'s Choice</div>':'')+'<h3>'+p.name+'</h3><div class="meta">'+[p.area,(p.cuisines||[]).join(' · '),p.address].filter(Boolean).join('<br>')+'</div>'+(p.reel?'<a class="watch" target="_blank" rel="noopener" href="'+p.reel+'">▶ Watch Reel</a> ':'')+'<a class="watch" style="background:#2563eb" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination='+p.lat+','+p.lng+'">Directions</a>';
+d.classList.add('show');}
+
+const PHOTO_PROXY='https://bnqusyqyiwycpgflifwx.supabase.co/functions/v1/photo-proxy/photo';
+const tipCache={};
+function tipHtml(p,img){return (img?'<img src="'+img+'">':'')+'<div class="pt-body"><b>'+p.name+'</b><span>'+(p.area||'')+'</span></div>';}
+async function loadTip(p,m){
+  if(tipCache[p.id]!==undefined){m.setTooltipContent(tipHtml(p,tipCache[p.id]));return;}
+  const q=p.googlePlaceId?('googlePlaceId='+encodeURIComponent(p.googlePlaceId))
+    :('name='+encodeURIComponent(p.name)+'&lat='+p.lat+'&lng='+p.lng+'&address='+encodeURIComponent(p.address||''));
+  try{const r=await fetch(PHOTO_PROXY+'?'+q);const d=r.ok?await r.json():null;
+    tipCache[p.id]=d&&d.photoUrl?d.photoUrl:null;}catch(e){tipCache[p.id]=null;}
+  m.setTooltipContent(tipHtml(p,tipCache[p.id]));
+}
+const CITY_ORDER=[['kolkata','Kolkata'],['london','London'],['paris','Paris'],['los-angeles','Los Angeles'],['san-francisco','San Francisco'],['stockholm','Stockholm'],['toronto','Toronto'],['mumbai','Mumbai'],['delhi','Delhi'],['bengaluru','Bengaluru']];
+let currentCity='kolkata';
+let currentPlaces=PLACES;
+const cityLayers={};
+function makeLayer(places){const g=L.layerGroup();places.forEach(p=>{const m=L.marker([p.lat,p.lng],{icon:icon(p.creatorsChoice)}).on('click',()=>show(p));m.bindTooltip(tipHtml(p,null),{direction:'top',offset:[0,-14],className:'pin-tip',opacity:1});m.on('mouseover',()=>loadTip(p,m));markers[p.id]=m;g.addLayer(m);});return g;}
+cityLayers.kolkata=makeLayer(PLACES);
+Object.keys(CITY_PLACES).forEach(slug=>{cityLayers[slug]=makeLayer(CITY_PLACES[slug].places);});
+cityLayers.kolkata.addTo(map);
+const cityChips=document.getElementById('cityChips');
+cityChips.innerHTML=CITY_ORDER.map(([slug,label])=>'<button class="chip'+(slug==='kolkata'?' on':'')+'" data-city="'+slug+'">'+label+'</button>').join('');
+function setCity(slug){if(!cityLayers[slug])return;
+  if(map.hasLayer(cityLayers[currentCity]))map.removeLayer(cityLayers[currentCity]);
+  currentCity=slug;
+  currentPlaces=slug==='kolkata'?PLACES:CITY_PLACES[slug].places;
+  document.getElementById('detail').classList.remove('show');
+  document.getElementById('q').value='';
+  cityChips.querySelectorAll('.chip').forEach(b=>b.classList.toggle('on',b.dataset.city===slug));
+  cityLayers[slug].addTo(map);
+  if(slug==='kolkata'){map.flyTo([22.5626,88.4039],12);}
+  else{const b=L.latLngBounds(currentPlaces.map(p=>[p.lat,p.lng]));map.flyToBounds(b.pad(0.12));}
+  render();}
+cityChips.querySelectorAll('.chip').forEach(b=>b.onclick=()=>setCity(b.dataset.city));
+function render(){const q=document.getElementById('q').value.trim().toLowerCase();
+currentPlaces.forEach(p=>{const on=!q||(p.name+' '+p.area+' '+(p.cuisines||[]).join(' ')).toLowerCase().includes(q);
+const m=markers[p.id];const g=cityLayers[currentCity];
+if(on&&!g.hasLayer(m))g.addLayer(m);if(!on&&g.hasLayer(m))g.removeLayer(m);});}
+document.getElementById('q').addEventListener('input',render);
+document.getElementById('go').onclick=()=>{const q=document.getElementById('q').value.trim().toLowerCase();
+const p=currentPlaces.find(x=>(x.name+' '+x.area).toLowerCase().includes(q));if(p){map.flyTo([p.lat,p.lng],15);show(p);}};
+document.getElementById('near').onclick=()=>navigator.geolocation&&navigator.geolocation.getCurrentPosition(pos=>map.flyTo([pos.coords.latitude,pos.coords.longitude],13),()=>alert('Location not available in this browser.'));
+</script>
+<footer><div class="wrap"><div class="foot">
+<div><a href="index.html" style="flex:none;line-height:0"><img src="logo.png" alt="CravePing" style="height:60px;width:auto;display:block"></a><p>Your saved places, on the way.</p><div class="footbadges"><a class="logobadge" href="support.html#waitlist" aria-label="Download on the App Store — join the waitlist" title="App Store"><svg viewBox="0 0 384 512" width="26" height="26" fill="currentColor" aria-hidden="true"><path d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z"/></svg></a><a class="logobadge" href="support.html#waitlist" aria-label="Get it on Google Play — join the waitlist" title="Google Play"><svg viewBox="0 0 512 512" width="24" height="24" aria-hidden="true"><path fill="#00d2ff" d="M96 32l176 224L96 480c-8-8-12-20-12-36V68c0-16 4-28 12-36z"/><path fill="#ffe900" d="M272 256L96 32l272 152z"/><path fill="#ff3a44" d="M272 256l96 72-272 152z"/><path fill="#00f076" d="M368 184l72 40c24 14 24 50 0 64l-72 40-96-72z"/></svg></a></div></div>
+<div><b>Product</b><a href="how-it-works.html">How it works</a><a href="explore.html">Explore places</a><a href="map.html">Map</a><a href="creators.html">For creators &amp; restaurants</a></div>
+<div><b>Company</b><a href="about.html">About</a><a href="support.html">Support</a><a href="support.html#waitlist">Join the waitlist</a></div>
+<div><b>Legal</b><a href="privacy.html">Privacy Policy</a><a href="terms.html">Terms of Service</a></div>
+</div><p style="margin-top:28px;font-size:14px;color:#9aa3b5">Parent company: <a href="https://www.axiomarcapital.com" target="_blank" rel="noopener" class="axiomar" style="text-decoration:none">Axiomar Capital</a></p><p style="margin-top:14px;font-size:13px">© 2026 CravePing · Axiomar Capital. Reels open on Instagram; place photos via Google Places where shown in the app.</p></div></footer>
+<div class="rail"><div class="lab">Route</div><div class="track"><div class="dot" id="railDot"></div></div><div class="pct" id="railPct">0%</div></div>
+<script>(function(){var d=document.getElementById('railDot'),p=document.getElementById('railPct');function u(){var h=document.documentElement,m=h.scrollHeight-h.clientHeight,f=m>0?Math.min(1,h.scrollTop/m):0;d.style.top=(f*100)+'%';p.textContent=Math.round(f*100)+'%';}addEventListener('scroll',u,{passive:true});addEventListener('resize',u);u();})();</script>
+<script>(function(){var b=document.getElementById('themeToggle');function set(m){document.body.classList.toggle('light',m==='light');b.textContent=m==='light'?'☾':'☀';try{localStorage.setItem('craveping.theme',m)}catch(e){}}var saved='dark';try{saved=localStorage.getItem('craveping.theme')||'dark'}catch(e){}set(saved);b.addEventListener('click',function(){set(document.body.classList.contains('light')?'dark':'light')});})();</script>
+<script>(function(){var d=document.querySelector('.drop'),a=d&&d.querySelector('a');if(!a)return;a.addEventListener('click',function(e){if(innerWidth<=820&&!d.classList.contains('open')){e.preventDefault();d.classList.add('open')}});document.addEventListener('click',function(e){if(!d.contains(e.target))d.classList.remove('open')})})();</script></body></html>
