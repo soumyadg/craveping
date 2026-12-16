@@ -57,6 +57,48 @@ export function extractReelId(input: string): string | null {
   return m ? m[1] : null;
 }
 
+// Instagram Share > Copy link gives instagram.com/share/<code>, which
+// redirects to /reel/<id>/. Accept bare/www/m. hosts, missing https.
+export function extractShareCode(input: string): string | null {
+  if (!input) return null;
+  const m = input.match(
+    /(?:^|[\s"'(])(?:https?:\/\/)?(?:www\.|m\.)?instagram\.com\/share\/([A-Za-z0-9_-]{5,})/i,
+  );
+  return m ? m[1] : null;
+}
+
+export async function resolveReelId(
+  input: string,
+  fetchFn: typeof fetch = fetch,
+): Promise<string | null> {
+  const direct = extractReelId(input ?? "");
+  if (direct) return direct;
+  const code = extractShareCode(input ?? "");
+  if (!code) return null;
+  try {
+    const r = await fetchFn(`https://www.instagram.com/share/${code}`, {
+      redirect: "follow",
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+        "Accept-Language": "en-US,en;q=0.9",
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    const fromFinalUrl = extractReelId(r.url ?? "");
+    if (fromFinalUrl) return fromFinalUrl;
+    // Redirect landed on a login/interstitial page: look only at the
+    // canonical / og:url declarations, never download media.
+    const html = (await r.text()).slice(0, 300_000);
+    const declared = html.match(
+      /(?:rel="canonical"[^>]*href="([^"]+)"|property="og:url"[^>]*content="([^"]+)")/i,
+    );
+    return extractReelId(declared?.[1] ?? declared?.[2] ?? "");
+  } catch {
+    return null;
+  }
+}
+
 export function canonicalReelUrl(id: string): string {
   return `https://www.instagram.com/reel/${id}/`;
 }
@@ -359,8 +401,13 @@ async function handle(req: Request): Promise<Response> {
     return json({ candidates });
   }
 
-  const reelId = extractReelId(String(body.reelUrl ?? ""));
-  if (!reelId) return json({ error: "Paste an Instagram reel link." }, 400);
+  const reelId = await resolveReelId(String(body.reelUrl ?? ""));
+  if (!reelId) {
+    return json(
+      { error: "Paste an Instagram reel or share link (instagram.com/reel/... or /share/...)." },
+      400,
+    );
+  }
   const reelUrl = canonicalReelUrl(reelId);
   const hint = typeof body.hint === "string" ? body.hint.trim() : "";
 

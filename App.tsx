@@ -302,6 +302,9 @@ const distKm = (aLat: number, aLng: number, bLat: number, bLng: number) => {
 };
 const reelId = (url: string) =>
   url.match(/instagram\.com\/(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/)?.[1] ?? null;
+// Instagram Share > Copy link: instagram.com/share/<code> -> /reel/<id>/
+const shareCode = (url: string) =>
+  url.match(/(?:^|[\s"'(])(?:https?:\/\/)?(?:www\.|m\.)?instagram\.com\/share\/([A-Za-z0-9_-]{5,})/i)?.[1] ?? null;
 
 const fmtDist = (km: number) => (km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(1)} km`);
 const metaLine = (p: Place) => [p.cuisines.join(' · '), p.area].filter(Boolean).join(' · ');
@@ -958,6 +961,7 @@ export default function App() {
   const [matchBusy, setMatchBusy] = useState(false);
   const [matchMsg, setMatchMsg] = useState('');
   const [candidates, setCandidates] = useState<MatchCandidate[]>([]);
+  const [matchedReelUrl, setMatchedReelUrl] = useState<string | null>(null);
   const [manualMode, setManualMode] = useState(false);
   const [manualQuery, setManualQuery] = useState('');
   const [pinMsg, setPinMsg] = useState('');
@@ -1046,11 +1050,13 @@ export default function App() {
 
   // Share screen: match the pasted reel to a place.
   const shareId = paste.trim() ? reelId(paste.trim()) : null;
+  const pasteShareCode = paste.trim() ? shareCode(paste.trim()) : null;
+  const validPaste = !!shareId || !!pasteShareCode;
   const shareMatch = shareId ? PLACES.find((p) => p.reel && reelId(p.reel) === shareId) ?? null : null;
   const shareHint = !paste.trim()
-    ? 'Paste an Instagram reel link to find its place.'
-    : !shareId
-      ? 'Paste an Instagram reel link.'
+    ? 'Paste an Instagram reel or share link to find its place.'
+    : !validPaste
+      ? 'Paste an Instagram reel or share link (instagram.com/reel/... or /share/...).'
       : shareMatch
         ? null
         : 'New reel — tap Match and CravePing will find its place.';
@@ -1338,7 +1344,7 @@ export default function App() {
 
   // Reel -> place matching: paste a new reel, get candidates, confirm.
   async function runMatch() {
-    if (!shareId || matchBusy) return;
+    if (!validPaste || matchBusy) return;
     setMatchBusy(true); setMatchMsg(''); setCandidates([]); setManualMode(false);
     try {
       const r = await matchReel({
@@ -1347,6 +1353,7 @@ export default function App() {
         city: activeMyCity ?? undefined,
         lat: coords?.lat, lng: coords?.lng,
       });
+      setMatchedReelUrl(r.reelUrl);
       setCandidates(r.candidates);
       if (!r.candidates.length) {
         setMatchMsg(r.metadataFound
@@ -1357,6 +1364,7 @@ export default function App() {
         setMatchMsg('Matched from your hint — check the address before pinning.');
       }
     } catch (e: any) {
+      if (pasteShareCode) setMatchedReelUrl(`https://www.instagram.com/share/${pasteShareCode}`);
       setMatchMsg(e?.message ?? 'Matching failed. Is match-reel deployed in Supabase?');
       setManualMode(true);
     } finally { setMatchBusy(false); }
@@ -1380,7 +1388,9 @@ export default function App() {
 
   async function confirmCandidate(c: MatchCandidate) {
     if (!requireLogin() || matchBusy) return;
-    const reelUrl = shareId ? `https://www.instagram.com/reel/${shareId}/` : null;
+    const reelUrl = matchedReelUrl
+      ?? (shareId ? `https://www.instagram.com/reel/${shareId}/`
+        : pasteShareCode ? `https://www.instagram.com/share/${pasteShareCode}` : null);
     setMatchBusy(true); setMatchMsg('');
     try {
       let place: Place;
@@ -2540,15 +2550,15 @@ export default function App() {
               <TextInput
                 ref={shareRef}
                 style={styles.pasteInput}
-                placeholder="instagram.com/reel/..."
+                placeholder="instagram.com/reel/... or /share/..."
                 placeholderTextColor={C.textDim}
                 value={paste}
-                onChangeText={(t) => { setPaste(t); setCandidates([]); setMatchMsg(''); }}
+                onChangeText={(t) => { setPaste(t); setCandidates([]); setMatchMsg(''); setMatchedReelUrl(null); }}
                 autoCapitalize="none"
                 autoCorrect={false}
               />
               {!!paste && (
-                <Pressable hitSlop={8} onPress={() => { setPaste(''); setCandidates([]); setMatchMsg(''); }}>
+                <Pressable hitSlop={8} onPress={() => { setPaste(''); setCandidates([]); setMatchMsg(''); setMatchedReelUrl(null); }}>
                   <Text style={styles.pasteClear}>Clear</Text>
                 </Pressable>
               )}
@@ -2562,7 +2572,7 @@ export default function App() {
                   <Text style={styles.btnRedText}>Pin for my trip</Text>
                 </Pressable>
               </>
-            ) : !!shareId && (
+            ) : validPaste && (
               <>
                 <View style={styles.pasteCard}>
                   <TextInput
