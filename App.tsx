@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
-  ActivityIndicator, Animated, Dimensions, FlatList, Linking, Platform, Pressable, SafeAreaView, ScrollView,
+  ActivityIndicator, Alert, Animated, Dimensions, FlatList, Linking, Platform, Pressable, SafeAreaView, ScrollView,
   Image, PanResponder, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -20,7 +20,7 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 import placesData from './data/places.json';
 import { PlacePhoto, PhotoAttributionFooter } from './components/PlacePhoto';
 import {
-  backendSignOut, backendUserFromSession, mergePinsOnSignIn,
+  backendSignOut, backendUserFromSession, deleteBackendAccount, mergePinsOnSignIn,
   fetchUserPins, matchReel, saveUserPin, searchPlaceCandidates,
   signInWithProviderToken, supabase, supabaseConfigured, syncPinChange,
 } from './lib/backend';
@@ -1428,6 +1428,33 @@ export default function App() {
     setSub(null);
   }
 
+  // Apple Guideline 5.1.1(v): delete account in-app. Backend users go
+  // through the delete-account Edge Function (pins + profile + auth
+  // user removed server-side); local/dev sessions just clear locally.
+  function confirmDeleteAccount() {
+    Alert.alert(
+      'Delete account?',
+      'Your account and all your pinned places will be permanently deleted. This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete', style: 'destructive',
+          onPress: async () => {
+            try {
+              if (auth?.backend) await deleteBackendAccount();
+              setPins([]);
+              setUserPlaces([]);
+              await signOut();
+              setStatus('Account deleted.');
+            } catch {
+              Alert.alert('Could not delete account', 'Check your connection and try again, or email cravepinghr@gmail.com.');
+            }
+          },
+        },
+      ],
+    );
+  }
+
   function clearFilters() {
     setCuisine(null);
     setArea(null);
@@ -2332,10 +2359,13 @@ export default function App() {
                   ? 'Sign in again to sync pins'
                   : 'On this device only'}
             />
-            <Row title="Terms & Privacy" sub="Added before launch" />
+            <Row title="Terms & Privacy" sub="craveping.com/privacy" chevron onPress={() => Linking.openURL('https://craveping.com/privacy')} />
           </View>
           <Pressable style={styles.signOut} onPress={signOut}>
             <Text style={styles.signOutText}>Sign out</Text>
+          </Pressable>
+          <Pressable style={styles.signOut} onPress={confirmDeleteAccount}>
+            <Text style={styles.deleteAccountText}>Delete account</Text>
           </Pressable>
         </View>
       </ScrollView>
@@ -2374,11 +2404,14 @@ export default function App() {
             </Pressable>
           </View>
           {!!pinMsg && <Text style={styles.msg}>{pinMsg}</Text>}
-          {/* DEV ONLY: local testing bypass, not real verification. Remove before launch. */}
-          <Pressable hitSlop={8} style={styles.devWrap}
-            onPress={() => setAuth({ provider: 'dev', userId: 'dev', name: null, email: null })}>
-            <Text style={styles.dev}>DEV ONLY — skip login</Text>
-          </Pressable>
+          {/* Dev builds only: __DEV__ is false in production, so this
+              bypass never ships to TestFlight/App Store. */}
+          {__DEV__ && (
+            <Pressable hitSlop={8} style={styles.devWrap}
+              onPress={() => setAuth({ provider: 'dev', userId: 'dev', name: null, email: null })}>
+              <Text style={styles.dev}>DEV ONLY — skip login</Text>
+            </Pressable>
+          )}
           <Text style={styles.terms}>By continuing you agree to our Terms and Privacy Policy.</Text>
         </View>
       </ScrollView>
@@ -3331,6 +3364,7 @@ const makeStyles = (C: Palette) => StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth, borderColor: C.lineStrong,
   },
   signOutText: { color: C.accent, fontSize: 15, fontWeight: '600' },
+  deleteAccountText: { color: '#e63b2e', fontSize: 15, fontWeight: '600' },
 
   // Welcome / login
   welcomeTitle: { color: C.text, fontSize: 36, fontWeight: '700', letterSpacing: -1.2, lineHeight: 42, marginTop: 28 },

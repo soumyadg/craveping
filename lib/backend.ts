@@ -90,6 +90,21 @@ export async function backendSignOut(): Promise<void> {
   await supabase.auth.signOut().catch(() => {});
 }
 
+// Apple Guideline 5.1.1(v): in-app account deletion. Calls the
+// delete-account Edge Function with the user's own JWT (Verify JWT
+// ON); the function deletes pins + profile + the auth user with the
+// service role server-side. Throws on failure so the UI can keep the
+// user signed in and show an error instead of pretending it worked.
+export async function deleteBackendAccount(): Promise<void> {
+  if (!supabase) throw new Error('backend not configured');
+  const { data, error } = await supabase.functions.invoke('delete-account', {
+    method: 'POST',
+  });
+  if (error) throw error;
+  if (!data?.deleted) throw new Error('deletion not confirmed');
+  await supabase.auth.signOut().catch(() => {});
+}
+
 // ───────────────────────── Pin sync ─────────────────────────
 
 export type SyncPlace = {
