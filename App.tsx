@@ -21,8 +21,10 @@ import placesData from './data/places.json';
 import { PlacePhoto, PhotoAttributionFooter } from './components/PlacePhoto';
 import {
   backendSignOut, backendUserFromSession, mergePinsOnSignIn,
-  fetchUserPins, signInWithProviderToken, supabase, supabaseConfigured, syncPinChange,
+  fetchUserPins, matchReel, saveUserPin, searchPlaceCandidates,
+  signInWithProviderToken, supabase, supabaseConfigured, syncPinChange,
 } from './lib/backend';
+import type { MatchCandidate } from './lib/backend';
 
 type Place = {
   id: number; name: string; lat: number; lng: number; reel: string | null;
@@ -952,6 +954,12 @@ export default function App() {
   // Places the user added themselves (any city), from the backend.
   const [userPlaces, setUserPlaces] = useState<Place[]>([]);
   const [paste, setPaste] = useState('');
+  const [reelHint, setReelHint] = useState('');
+  const [matchBusy, setMatchBusy] = useState(false);
+  const [matchMsg, setMatchMsg] = useState('');
+  const [candidates, setCandidates] = useState<MatchCandidate[]>([]);
+  const [manualMode, setManualMode] = useState(false);
+  const [manualQuery, setManualQuery] = useState('');
   const [pinMsg, setPinMsg] = useState('');
   const [stops, setStops] = useState<string[]>(['']);
   const [detour, setDetour] = useState<5 | 10 | 15 | 20>(5);
@@ -1045,7 +1053,7 @@ export default function App() {
       ? 'Paste an Instagram reel link.'
       : shareMatch
         ? null
-        : 'That reel is not matched to a known place yet. It needs review before it can ping you.';
+        : 'New reel — tap Match and CravePing will find its place.';
 
   // ── Storage, permissions and sign-in ──
 
@@ -1326,6 +1334,82 @@ export default function App() {
     setPaste('');
     setPinMsg('');
     setSub({ k: 'pinned', id: p.id });
+  }
+
+  // Reel -> place matching: paste a new reel, get candidates, confirm.
+  async function runMatch() {
+    if (!shareId || matchBusy) return;
+    setMatchBusy(true); setMatchMsg(''); setCandidates([]); setManualMode(false);
+    try {
+      const r = await matchReel({
+        reelUrl: paste.trim(),
+        hint: reelHint.trim() || undefined,
+        city: activeMyCity ?? undefined,
+        lat: coords?.lat, lng: coords?.lng,
+      });
+      setCandidates(r.candidates);
+      if (!r.candidates.length) {
+        setMatchMsg(r.metadataFound
+          ? 'No confident place found from that reel. Search manually below.'
+          : 'Instagram hid that reel\'s caption. Add the place name above and match again, or search manually.');
+        setManualMode(true);
+      } else if (!r.metadataFound && reelHint.trim()) {
+        setMatchMsg('Matched from your hint — check the address before pinning.');
+      }
+    } catch (e: any) {
+      setMatchMsg(e?.message ?? 'Matching failed. Is match-reel deployed in Supabase?');
+      setManualMode(true);
+    } finally { setMatchBusy(false); }
+  }
+
+  async function runManualSearch() {
+    if (manualQuery.trim().length < 2 || matchBusy) return;
+    setMatchBusy(true); setMatchMsg('');
+    try {
+      const found = await searchPlaceCandidates({
+        query: manualQuery.trim(),
+        city: activeMyCity ?? undefined,
+        lat: coords?.lat, lng: coords?.lng,
+      });
+      setCandidates(found);
+      if (!found.length) setMatchMsg('No places found — try the name plus area, e.g. "Yokocho Park Street".');
+    } catch (e: any) {
+      setMatchMsg(e?.message ?? 'Search failed. Is match-reel deployed in Supabase?');
+    } finally { setMatchBusy(false); }
+  }
+
+  async function confirmCandidate(c: MatchCandidate) {
+    if (!requireLogin() || matchBusy) return;
+    const reelUrl = shareId ? `https://www.instagram.com/reel/${shareId}/` : null;
+    setMatchBusy(true); setMatchMsg('');
+    try {
+      let place: Place;
+      if (auth?.backend) {
+        const row = await saveUserPin(auth.userId, c, reelUrl, manualMode ? 'manual' : 'shared_reel');
+        place = {
+          id: -(100000 + userPlaces.length + 1), name: row.name,
+          lat: row.lat, lng: row.lng, reel: row.reel_url,
+          area: row.city, address: row.address, type: null,
+          cuisines: row.cuisines ?? [], creatorsChoice: false,
+          excluded: false, googlePlaceId: row.google_place_id, city: row.city,
+        };
+      } else {
+        // DEV/local login: keep on-device only, no sync.
+        place = {
+          id: -(100000 + userPlaces.length + 1), name: c.name,
+          lat: c.lat, lng: c.lng, reel: reelUrl, area: c.city,
+          address: c.address, type: null, cuisines: [],
+          creatorsChoice: false, excluded: false,
+          googlePlaceId: c.googlePlaceId, city: c.city,
+        };
+      }
+      setUserPlaces((prev) => [...prev.filter((x) => x.googlePlaceId !== place.googlePlaceId || !place.googlePlaceId), place]);
+      if (place.city) setMyCity(place.city);
+      setPaste(''); setReelHint(''); setCandidates([]); setManualQuery(''); setManualMode(false);
+      setSub({ k: 'pinned', id: place.id });
+    } catch (e: any) {
+      setMatchMsg(e?.message ?? 'Could not pin that place. Try again.');
+    } finally { setMatchBusy(false); }
   }
 
   function togglePinDetail(p: Place) {
@@ -2307,7 +2391,7 @@ export default function App() {
     const back = () => setSub(null);
 
     if (s.k === 'detail') {
-      const p = PLACES.find((x) => x.id === s.id);
+      const p = PLACES.find((x) => x.id === s.id) ?? userPlaces.find((x) => x.id === s.id);
       if (!p) return null;
       const pinned = pins.includes(p.id);
       const km = kmTo(p);
@@ -2387,6 +2471,33 @@ export default function App() {
     }
 
     if (s.k === 'share') {
+      const candidateCard = (c: MatchCandidate, i: number) => {
+        const km = coords ? distKm(coords.lat, coords.lng, c.lat, c.lng) : null;
+        return (
+          <View key={`${c.googlePlaceId ?? c.name}-${i}`} style={styles.candCard}>
+            <PlacePhoto
+              place={{ name: c.name, lat: c.lat, lng: c.lng, address: c.address, googlePlaceId: c.googlePlaceId }}
+              width={64} height={64} radius={12} dark={theme === 'dark'}
+            />
+            <View style={styles.flex}>
+              <Text style={styles.candName}>{c.name}</Text>
+              {!!c.address && <Text style={styles.candAddr} numberOfLines={2}>{c.address}</Text>}
+              <Text style={styles.candMeta}>
+                {Math.round(c.confidence * 100)}% match · {c.why}
+                {km !== null && km <= 100 ? ` · ${fmtDist(km)} away` : ''}
+              </Text>
+              <Pressable
+                style={[styles.candPin, matchBusy && styles.btnOff]}
+                disabled={matchBusy}
+                onPress={() => confirmCandidate(c)}
+                accessibilityRole="button"
+                accessibilityLabel={`Pin ${c.name}`}>
+                <Text style={styles.candPinText}>Pin this place</Text>
+              </Pressable>
+            </View>
+          </View>
+        );
+      };
       return (
         <ScrollView contentContainerStyle={styles.scrollPad} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
           {headerFor('Save a reel for your trip.')}
@@ -2399,32 +2510,83 @@ export default function App() {
                 placeholder="instagram.com/reel/..."
                 placeholderTextColor={C.textDim}
                 value={paste}
-                onChangeText={setPaste}
+                onChangeText={(t) => { setPaste(t); setCandidates([]); setMatchMsg(''); }}
                 autoCapitalize="none"
                 autoCorrect={false}
               />
               {!!paste && (
-                <Pressable hitSlop={8} onPress={() => setPaste('')}>
+                <Pressable hitSlop={8} onPress={() => { setPaste(''); setCandidates([]); setMatchMsg(''); }}>
                   <Text style={styles.pasteClear}>Clear</Text>
                 </Pressable>
               )}
             </View>
             {!!shareHint && <Text style={styles.hint}>{shareHint}</Text>}
-            {shareMatch && (
+            {shareMatch ? (
               <>
                 <Text style={styles.matchLabel}>Matched place</Text>
                 {cardFor(shareMatch)}
+                <Pressable style={styles.btnRedWide} onPress={() => pinPlace(shareMatch)}>
+                  <Text style={styles.btnRedText}>Pin for my trip</Text>
+                </Pressable>
+              </>
+            ) : !!shareId && (
+              <>
+                <View style={styles.pasteCard}>
+                  <TextInput
+                    style={styles.pasteInput}
+                    placeholder="Place name / area (optional, helps matching)"
+                    placeholderTextColor={C.textDim}
+                    value={reelHint}
+                    onChangeText={setReelHint}
+                    autoCapitalize="words"
+                    autoCorrect={false}
+                  />
+                </View>
+                <Pressable
+                  style={[styles.btnRedWide, matchBusy && styles.btnOff]}
+                  disabled={matchBusy}
+                  onPress={runMatch}>
+                  <Text style={[styles.btnRedText, matchBusy && styles.btnOffText]}>
+                    {matchBusy ? 'Matching…' : 'Match this reel'}
+                  </Text>
+                </Pressable>
               </>
             )}
-            <Pressable
-              style={[styles.btnRedWide, !shareMatch && styles.btnOff]}
-              onPress={() => { if (shareMatch) pinPlace(shareMatch); }}>
-              <Text style={[styles.btnRedText, !shareMatch && styles.btnOffText]}>Pin for my trip</Text>
-            </Pressable>
+            {!!matchMsg && <Text style={styles.hint}>{matchMsg}</Text>}
+            {candidates.length > 0 && (
+              <>
+                <Text style={styles.matchLabel}>Is it one of these?</Text>
+                {candidates.map(candidateCard)}
+              </>
+            )}
+            {!!shareId && !shareMatch && (manualMode || candidates.length > 0) && (
+              <>
+                <Text style={styles.matchLabel}>None of these? Search manually</Text>
+                <View style={styles.pasteCard}>
+                  <TextInput
+                    style={styles.pasteInput}
+                    placeholder="Place name + area, e.g. Yokocho Park Street"
+                    placeholderTextColor={C.textDim}
+                    value={manualQuery}
+                    onChangeText={setManualQuery}
+                    autoCapitalize="words"
+                    autoCorrect={false}
+                    onSubmitEditing={runManualSearch}
+                  />
+                </View>
+                <Pressable
+                  style={[styles.btnOutlineWide, matchBusy && styles.btnOff]}
+                  disabled={matchBusy}
+                  onPress={runManualSearch}>
+                  <Text style={styles.btnOutlineText}>{matchBusy ? 'Searching…' : 'Search places'}</Text>
+                </Pressable>
+              </>
+            )}
             <View style={styles.infoCard}>
               <Text style={styles.infoTitle}>How sharing works</Text>
               <Text style={styles.infoText}>
-                Share a reel from Instagram into CravePing, or paste its link here. Only places you pin will ping you.
+                Paste a reel, CravePing finds its place, you confirm, it pins with the reel attached.
+                Only places you pin will ping you. A new city gets its own tab automatically.
               </Text>
             </View>
           </View>
@@ -2437,7 +2599,7 @@ export default function App() {
     if (!p) return null;
     return (
       <ScrollView contentContainerStyle={styles.scrollPad} showsVerticalScrollIndicator={false}>
-        {headerFor("You're all set for Kolkata.")}
+        {headerFor(p.city && p.city !== 'Kolkata' ? `You're all set for ${p.city}.` : "You're all set for Kolkata.")}
         <View style={styles.pad}>
           <View style={styles.doneWrap}>
             <View style={styles.doneCircle}>
@@ -3082,6 +3244,20 @@ const makeStyles = (C: Palette) => StyleSheet.create({
   },
   infoTitle: { color: C.text, fontSize: 15, fontWeight: '600' },
   infoText: { color: C.textSub, fontSize: 14, lineHeight: 20, marginTop: 6 },
+  candCard: {
+    flexDirection: 'row', gap: 14, marginBottom: 12, padding: 14,
+    backgroundColor: C.surface, borderRadius: 18,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: C.line,
+  },
+  candName: { color: C.text, fontSize: 17, fontWeight: '700' },
+  candAddr: { color: C.textSub, fontSize: 13, lineHeight: 18, marginTop: 3 },
+  candMeta: { color: C.textDim, fontSize: 12, lineHeight: 17, marginTop: 5 },
+  candPin: {
+    alignSelf: 'flex-start', backgroundColor: C.accent, borderRadius: 999,
+    paddingHorizontal: 16, paddingVertical: 9, marginTop: 10,
+    borderBottomWidth: 3, borderBottomColor: '#8f1d14',
+  },
+  candPinText: { color: '#ffffff', fontSize: 14, fontWeight: '800' },
 
   // Pinned confirmation
   doneWrap: { alignItems: 'center', paddingTop: 28, paddingBottom: 24, gap: 10 },

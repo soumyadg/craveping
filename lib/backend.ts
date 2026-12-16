@@ -265,3 +265,123 @@ export async function fetchUserPins(userId: string): Promise<UserPinRow[]> {
   if (error) return [];
   return (data ?? []) as UserPinRow[];
 }
+
+// ─────────────────── Reel -> place matching ───────────────────
+// Calls the match-reel Edge Function (link-only: it reads public
+// caption text, never downloads the reel). The user always confirms
+// a candidate before anything is pinned.
+
+export type MatchCandidate = {
+  name: string;
+  address: string | null;
+  lat: number;
+  lng: number;
+  googlePlaceId: string | null;
+  types: string[];
+  city: string | null;
+  country: string | null;
+  confidence: number; // 0..1
+  why: string;
+};
+
+export type ReelMatchResult = {
+  reelId: string;
+  reelUrl: string;
+  metadataFound: boolean;
+  sourceText: string;
+  queries: string[];
+  candidates: MatchCandidate[];
+};
+
+const MATCH_REEL_URL = (
+  process.env.EXPO_PUBLIC_CRAVEPING_MATCH_REEL_URL
+  || `${SUPABASE_URL}/functions/v1/match-reel`
+).replace(/\/$/, '');
+
+async function matchReelCall(body: Record<string, unknown>): Promise<any> {
+  const res = await fetch(MATCH_REEL_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.error ?? `Match failed (${res.status})`);
+  return data;
+}
+
+export async function matchReel(input: {
+  reelUrl: string;
+  hint?: string;
+  city?: string;
+  lat?: number;
+  lng?: number;
+}): Promise<ReelMatchResult> {
+  const data = await matchReelCall({ ...input });
+  return {
+    reelId: data.reelId,
+    reelUrl: data.reelUrl,
+    metadataFound: Boolean(data.metadataFound),
+    sourceText: data.sourceText ?? '',
+    queries: Array.isArray(data.queries) ? data.queries : [],
+    candidates: Array.isArray(data.candidates) ? data.candidates : [],
+  };
+}
+
+// Manual fallback: user types the place name, reel stays attached.
+export async function searchPlaceCandidates(input: {
+  query: string;
+  city?: string;
+  lat?: number;
+  lng?: number;
+}): Promise<MatchCandidate[]> {
+  const data = await matchReelCall({ action: 'search', ...input });
+  return Array.isArray(data.candidates) ? data.candidates : [];
+}
+
+// Confirm a matched/manual candidate: writes a user pin (place_id
+// null, source shared_reel/manual) with city + auto food types, so a
+// new city tab appears from even one place. Returns the stored row.
+export async function saveUserPin(
+  userId: string,
+  candidate: MatchCandidate,
+  reelUrl: string | null,
+  source: 'shared_reel' | 'manual',
+): Promise<UserPinRow> {
+  if (!supabase) throw new Error('Backend not configured');
+  const city = candidate.city ?? cityFromAddress(candidate.address) ?? 'Kolkata';
+  const row = {
+    user_id: userId,
+    place_id: null,
+    google_place_id: candidate.googlePlaceId,
+    name: candidate.name,
+    address: candidate.address,
+    lat: candidate.lat,
+    lng: candidate.lng,
+    reel_url: reelUrl && /^https:\/\/(www\.)?instagram\.com\//.test(reelUrl) ? reelUrl : null,
+    source,
+    city,
+    country: candidate.country,
+    cuisines: classifyFood({
+      name: candidate.name,
+      address: candidate.address,
+      googleTypes: candidate.types,
+    }),
+  };
+  const { data, error } = await supabase
+    .from('pins')
+    .insert(row)
+    .select('id, place_id, google_place_id, name, address, lat, lng, reel_url, source, city, country, cuisines')
+    .single();
+  if (!error && data) return data as UserPinRow;
+  // Same reel already pinned (unique user+reel): return that row.
+  if (error?.code === '23505' && row.reel_url) {
+    const { data: existing } = await supabase
+      .from('pins')
+      .select('id, place_id, google_place_id, name, address, lat, lng, reel_url, source, city, country, cuisines')
+      .eq('user_id', userId)
+      .eq('reel_url', row.reel_url)
+      .single();
+    if (existing) return existing as UserPinRow;
+  }
+  throw error ?? new Error('Could not save pin');
+}
