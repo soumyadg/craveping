@@ -664,3 +664,10 @@ body.light .about-writeup .signature strong{color:#11131a}
 body.light .about-writeup .signature a.linkedin-badge{color:#0a66c2;background:linear-gradient(135deg,rgba(255,255,255,.82),rgba(10,102,194,.12) 55%,rgba(255,255,255,.42));border-color:rgba(20,24,40,.18);box-shadow:inset 0 1px 0 rgba(255,255,255,.95),inset 0 -12px 22px rgba(10,102,194,.10),0 12px 26px rgba(20,24,40,.15)}
 body.light .about-writeup .signature a.linkedin-badge:hover{background:linear-gradient(135deg,rgba(255,255,255,.94),rgba(10,102,194,.18) 55%,rgba(255,255,255,.55))}
 @media(max-width:820px){.about-writeup .signature a.linkedin-badge{width:40px;height:40px;vertical-align:-12px}}
+
+/* v96 signature alignment: text + glass badge centred on one line */
+.about-writeup .signature{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.about-writeup .signature .signature-text{line-height:1.25}
+.about-writeup .signature a.linkedin-badge{margin-left:0;vertical-align:middle;flex:none;width:40px;height:40px;border-radius:13px}
+.about-writeup .signature a.linkedin-badge:hover{transform:translateY(-2px)}
+@media(max-width:820px){.about-writeup .signature{gap:12px}.about-writeup .signature a.linkedin-badge{width:38px;height:38px}}
