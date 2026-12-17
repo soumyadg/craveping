@@ -52,7 +52,7 @@ footer{border-top:1px solid #1e2433;padding:56px 0 40px;color:#9aa3b5}
 .pin{width:16px;height:16px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#c96f5a;border:2px solid #fff}
 .pin.gold{background:#c9a227}
 .detail{margin-top:18px;display:none;position:relative}.detail.show{display:block}
-.detail-close{position:absolute;top:14px;right:14px;width:38px;height:38px;border-radius:50%;border:1px solid #343c50;background:#0d1220;color:#f4f4f5;font-size:17px;font-weight:700;cursor:pointer;display:grid;place-items:center;z-index:2}
+.detail-close{margin:0;position:absolute;top:14px;right:14px;width:38px;height:38px;border-radius:50%;border:1px solid #343c50;background:#0d1220;color:#f4f4f5;font-size:17px;font-weight:700;cursor:pointer;display:grid;place-items:center;z-index:2}
 body.light .detail-close{background:#fff;border-color:#d4d4d8;color:#18181b}
 .detail h3{padding-right:48px}
 input[type=email]{background:#0d1220;border:1px solid #343c50;color:#fff;border-radius:999px;padding:14px 22px;font-size:16px;min-width:min(340px,100%)}
@@ -111,7 +111,7 @@ body.light .rail .lab,body.light .rail .pct{color:#7a7f8d}
 .pin-tip:before{display:none}
 .pin-tip img{width:100%;height:104px;object-fit:cover;display:block}
 .pin-tip .pt-body{padding:10px 12px}
-.pin-tip b{font-size:14px;display:block}
+.pin-tip{white-space:normal}.pin-tip b{font-size:14px;display:block;overflow-wrap:break-word}
 .pin-tip span{font-size:12px;color:#9aa3b5}
 body.light .pin-tip{background:#fff!important;color:#16181f!important;border-color:#e3ded4!important}
 

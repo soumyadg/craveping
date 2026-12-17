@@ -13,7 +13,7 @@
 </div></div>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="places.js?v=7"></script><script src="cities.js?v=2"></script><script>
+<script src="places.js?v=7"></script><script src="cities.js?v=2"></script><script src="photos.js?v=8"></script><script>
 const map=L.map('map',{maxZoom:16}).setView([22.5626,88.4039],12);
 const tileOpts={attribution:'Esri, HERE, Garmin, &copy; OpenStreetMap contributors',maxZoom:16};
 const esri='https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/';
@@ -28,10 +28,9 @@ new MutationObserver(()=>{const light=document.body.classList.contains('light');
 const icon=g=>L.divIcon({className:'',html:'<div class="pin'+(g?' gold':'')+'"></div>',iconSize:[16,16],iconAnchor:[8,14]});
 const markers={};
 function show(p){const d=document.getElementById('detail');
-d.innerHTML='<button class="detail-close" aria-label="Close" onclick="document.getElementById(\'detail\').classList.remove(\'show\')">✕</button>'+(p.creatorsChoice?'<div class="badge">★ Creator\'s Choice</div>':'')+'<h3>'+p.name+'</h3><div class="meta">'+[p.area,(p.cuisines||[]).join(' · '),p.address].filter(Boolean).join('<br>')+'</div>'+(p.reel?'<a class="watch" target="_blank" rel="noopener" href="'+p.reel+'">▶ Watch Reel</a> ':'')+'<a class="watch" style="background:#2563eb" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination='+p.lat+','+p.lng+'">Directions</a>';
-d.classList.add('show');}
+d.innerHTML='<div class="photo" data-photo="'+p.id+'"></div><button class="detail-close" aria-label="Close" onclick="document.getElementById(\'detail\').classList.remove(\'show\')">✕</button>'+(p.creatorsChoice?'<div class="badge">★ Creator\'s Choice</div>':'')+'<h3>'+p.name+'</h3><div class="meta">'+[p.area,(p.cuisines||[]).join(' · '),p.address].filter(Boolean).join('<br>')+'</div>'+(p.reel?'<a class="watch" target="_blank" rel="noopener" href="'+p.reel+'">▶ Watch Reel</a> ':'')+'<a class="watch" style="background:#2563eb" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination='+p.lat+','+p.lng+'">Directions</a>';
+d.classList.add('show');watchPhotos();}
 
-const PHOTO_PROXY='https://bnqusyqyiwycpgflifwx.supabase.co/functions/v1/photo-proxy/photo';
 const tipCache={};
 function tipHtml(p,img){return (img?'<img src="'+img+'">':'')+'<div class="pt-body"><b>'+p.name+'</b><span>'+(p.area||'')+'</span></div>';}
 async function loadTip(p,m){
