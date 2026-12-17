@@ -1009,6 +1009,9 @@ export default function App() {
   const [splash, setSplash] = useState(true);
   const [source, setSource] = useState<'curated' | 'mine'>('mine');
   const [myCity, setMyCity] = useState<string | null>(null);
+  // Curated ("CravePing places") city is independent of My Places city:
+  // pinning a Rome reel must not hide Kolkata curated pins.
+  const [curatedCity, setCuratedCity] = useState<string | null>(null);
   const [introSeen, setIntroSeen] = useState<boolean | null>(null);
   const [theme, setTheme] = useState<ThemeName>('dark');
   const applyTheme = useCallback((t: ThemeName) => {
@@ -1079,6 +1082,10 @@ export default function App() {
   pinsRef.current = pins;
   const mergedForRef = useRef<string | null>(null);
   const shareRef = useRef<any>(null);
+  // Hero map opens on the user's own city once location arrives
+  // (Kolkata fallback if denied); never fight panning/routing after.
+  const heroCentredRef = useRef(false);
+  const mapTouchedRef = useRef(false);
 
   // Pins sorted nearest-first when location is known.
   const pinnedPlaces = useMemo(() => {
@@ -1097,15 +1104,27 @@ export default function App() {
       a === 'Kolkata' ? -1 : b === 'Kolkata' ? 1 : a.localeCompare(b));
   }, [pinnedPlaces]);
   const activeMyCity = myCity && myCities.includes(myCity) ? myCity : null;
+  const nearestCuratedCity = useMemo(() => {
+    if (!coords) return 'Kolkata';
+    let best = 'Kolkata'; let bestKm = Infinity;
+    for (const c of CITIES) {
+      const first = PLACES.find((p) => cityOf(p) === c);
+      if (!first) continue;
+      const km = distKm(coords.lat, coords.lng, first.lat, first.lng);
+      if (km < bestKm) { bestKm = km; best = c; }
+    }
+    return best;
+  }, [coords]);
+  const effectiveCuratedCity = curatedCity ?? nearestCuratedCity;
 
   const results = useMemo(() => {
     const words = norm(query).split(/\s+/).filter(Boolean);
     let list = [...PLACES, ...userPlaces].filter((p) => {
       if (source === 'mine' && !pins.includes(p.id) && p.id >= 0) return false;
-      if (source === 'curated' && cityOf(p) !== (activeMyCity ?? 'Kolkata')) return false;
+      if (source === 'curated' && cityOf(p) !== effectiveCuratedCity) return false;
       if (source === 'mine' && activeMyCity && cityOf(p) !== activeMyCity) return false;
       if (cuisine && !p.cuisines.includes(cuisine)) return false;
-      if (area && (activeMyCity ?? 'Kolkata') === 'Kolkata') {
+      if (area && (source === 'curated' ? effectiveCuratedCity : (activeMyCity ?? 'Kolkata')) === 'Kolkata') {
         const z = MAP_AREAS.find((a) => a.label === area);
         if (z && (p.lat < z.minLat || p.lat > z.maxLat || p.lng < z.minLng || p.lng > z.maxLng)) return false;
       }
@@ -1123,7 +1142,7 @@ export default function App() {
         distKm(coords.lat, coords.lng, a.lat, a.lng) - distKm(coords.lat, coords.lng, b.lat, b.lng));
     }
     return list;
-  }, [query, cuisine, area, creatorsOnly, hasReel, openNowOnly, hoursById, coords, source, pins, activeMyCity, userPlaces]);
+  }, [query, cuisine, area, creatorsOnly, hasReel, openNowOnly, hoursById, coords, source, pins, activeMyCity, effectiveCuratedCity, userPlaces]);
 
   // Simulator/far-away GPS (e.g. 12,569 km) must not show as distance:
   // only show km when the user is plausibly near that place's city.
@@ -1281,6 +1300,15 @@ export default function App() {
       setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
     })().catch(() => setStatus('Could not get location.'));
   }, [introSeen]);
+
+  useEffect(() => {
+    if (!coords || heroCentredRef.current || mapTouchedRef.current || route || !mapRef.current) return;
+    heroCentredRef.current = true;
+    mapRef.current.animateToRegion(
+      { latitude: coords.lat, longitude: coords.lng, latitudeDelta: MAP_AREAS[0].dLat, longitudeDelta: MAP_AREAS[0].dLng },
+      800,
+    );
+  }, [coords, route, tab]);
 
   // While navigating, track the car like Google Maps: frequent GPS,
   // heading from the device (or movement bearing), camera follows
@@ -1722,7 +1750,7 @@ export default function App() {
   function renderExplore() {
     return (
       <View style={styles.flex}>
-        {headerFor(`Explore ${activeMyCity ?? 'Kolkata'} — one bite at a time.`)}
+        {headerFor(`Explore ${source === 'curated' ? effectiveCuratedCity : (activeMyCity ?? 'Kolkata')} — one bite at a time.`)}
         <View style={styles.pad}>
           <SearchCard value={query} onChange={setQuery} onMenu={() => setMenuOpen(!menuOpen)} menuOpen={menuOpen} />
         </View>
@@ -1761,9 +1789,11 @@ export default function App() {
           <>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.quickScroll} contentContainerStyle={styles.quickRow}>
               {[...CITIES, ...myCities.filter((c) => !CITIES.includes(c))].map((c) => (
-                <Chip key={c} label={c} on={(activeMyCity ?? 'Kolkata') === c}
+                <Chip key={c} label={c} on={(source === 'curated' ? effectiveCuratedCity : (activeMyCity ?? 'Kolkata')) === c}
                   onPress={() => {
-                    setSource('curated'); setMyCity(c === 'Kolkata' ? null : c); setStatus('');
+                    if (CITIES.includes(c)) { setSource('curated'); setCuratedCity(c); }
+                    else { setSource('mine'); setMyCity(c); }
+                    setStatus('');
                     const first = PLACES.find((p) => cityOf(p) === c);
                     if (first) mapRef.current?.animateCamera(
                       { center: { latitude: first.lat, longitude: first.lng }, zoom: 11 }, { duration: 600 });
@@ -2119,6 +2149,7 @@ export default function App() {
             latitudeDelta: MAP_AREAS[0].dLat, longitudeDelta: MAP_AREAS[0].dLng,
           }}
           onPress={() => setSelectedId(null)}
+          onPanDrag={() => { mapTouchedRef.current = true; }}
           onRegionChangeComplete={() => { mapRef.current?.getCamera().then((c) => setMapHeading(c.heading ?? 0)).catch(() => undefined); }}
         >
           {route && route.coordinates.length > 1 && (
@@ -2130,7 +2161,7 @@ export default function App() {
               coordinate={{ latitude: p.lat, longitude: p.lng }}
               title={p.name}
               pinColor={selectedId === p.id ? C.gold : p.creatorsChoice ? C.gold : C.pin}
-              opacity={heroMode ? 0.32 : 1}
+              opacity={heroMode ? 0.55 : 1}
               zIndex={1}
               onPress={() => setSelectedId(p.id)}
             />
