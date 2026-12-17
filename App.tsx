@@ -1160,7 +1160,7 @@ export default function App() {
     ? 'Paste an Instagram reel or share link to find its place.'
     : !validPaste
       ? 'Paste an Instagram reel or share link (instagram.com/reel/... or /share/...).'
-      : shareMatch
+      : shareMatch || matchBusy || candidates.length > 0
         ? null
         : 'New reel — tap Match and CravePing will find its place.';
 
@@ -1461,16 +1461,20 @@ export default function App() {
       setPinMsg('Opening Google sign-in…');
       const result = await promptGoogleAsync();
       if (result.type !== 'success') {
-        setPinMsg('Google sign-in cancelled.');
+        const detail = result.type === 'error'
+          ? (result.error?.message ?? result.params?.error ?? 'error')
+          : null;
+        setPinMsg(detail ? `Google sign-in failed: ${detail}` : 'Google sign-in cancelled.');
         return;
       }
       const idToken = result.params?.id_token;
-      if (!idToken) throw new Error('no id token');
+      if (!idToken) throw new Error('no id token returned');
       const backendUser = await signInWithProviderToken('google', idToken);
       if (backendUser) setAuth({ ...backendUser, backend: true });
       setPinMsg('');
-    } catch {
-      setPinMsg('Google sign-in failed. Try again.');
+    } catch (e: any) {
+      const detail = e?.message ?? e?.code ?? 'unknown error';
+      setPinMsg(`Google sign-in failed: ${detail}`);
     }
   }
 

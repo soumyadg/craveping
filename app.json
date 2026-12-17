@@ -16,10 +16,18 @@
         "ITSAppUsesNonExemptEncryption": false,
         "NSUserNotificationsUsageDescription": "Allow CravePing to ping you when you pass a place you saved.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "Allow CravePing to alert you when you walk by a place you love, even when the app is closed.",
-        "NSLocationWhenInUseUsageDescription": "Allow CravePing to show places nearest you and routes past your saved places."
+        "NSLocationWhenInUseUsageDescription": "Allow CravePing to show places nearest you and routes past your saved places.",
+        "CFBundleURLTypes": [
+          {
+            "CFBundleURLSchemes": [
+              "craveping",
+              "com.googleusercontent.apps.701741965620-itf5olv9kg6rf5djguoilu40oqf16o0l"
+            ]
+          }
+        ]
       },
       "usesAppleSignIn": true,
-      "buildNumber": "3",
+      "buildNumber": "5",
       "privacyManifests": {
         "NSPrivacyTracking": false,
         "NSPrivacyTrackingDomains": [],
@@ -95,10 +103,7 @@
     "web": {
       "favicon": "./assets/favicon.png"
     },
-    "scheme": [
-      "craveping",
-      "com.googleusercontent.apps.701741965620-itf5olv9kg6rf5djguoilu40oqf16o0l"
-    ],
+    "scheme": "craveping",
     "plugins": [
       [
         "expo-location",
