@@ -1,7 +1,7 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
-  ActivityIndicator, Alert, Animated, Dimensions, FlatList, Linking, Platform, Pressable, SafeAreaView, ScrollView,
+  ActivityIndicator, Alert, Animated, AppState, Dimensions, FlatList, Linking, Platform, Pressable, SafeAreaView, ScrollView,
   Image, PanResponder, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -17,6 +17,7 @@ import * as WebBrowser from 'expo-web-browser';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE } from 'react-native-maps';
 import { useEventListener } from 'expo';
 import { useVideoPlayer, VideoView } from 'expo-video';
+import { clearSharedPayloads, getSharedPayloads } from 'expo-sharing';
 import placesData from './data/places.json';
 import cityPlacesData from './data/city-places.json';
 import { PlacePhoto, PhotoAttributionFooter } from './components/PlacePhoto';
@@ -363,6 +364,11 @@ const reelId = (url: string) =>
 // Instagram Share > Copy link: instagram.com/share/<code> -> /reel/<id>/
 const shareCode = (url: string) =>
   url.match(/(?:^|[\s"'(])(?:https?:\/\/)?(?:www\.|m\.)?instagram\.com\/share\/([A-Za-z0-9_-]{5,})/i)?.[1] ?? null;
+
+// Pull an Instagram reel/share URL out of shared text (Share -> CravePing
+// may deliver the bare URL or text containing it). URL only, never media.
+const instagramUrlIn = (text: string) =>
+  text.match(/https?:\/\/(?:www\.|m\.)?instagram\.com\/(?:reel|reels|p|tv|share)\/[A-Za-z0-9_-]+\/?/i)?.[0] ?? null;
 
 const fmtDist = (km: number) => (km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(1)} km`);
 const metaLine = (p: Place) => [p.cuisines.join(' · '), p.area].filter(Boolean).join(' · ');
@@ -1036,6 +1042,7 @@ export default function App() {
   // Places the user added themselves (any city), from the backend.
   const [userPlaces, setUserPlaces] = useState<Place[]>([]);
   const [paste, setPaste] = useState('');
+  const [pendingSharedUrl, setPendingSharedUrl] = useState<string | null>(null);
   const [reelHint, setReelHint] = useState('');
   const [matchBusy, setMatchBusy] = useState(false);
   const [matchMsg, setMatchMsg] = useState('');
@@ -1156,6 +1163,42 @@ export default function App() {
       : shareMatch
         ? null
         : 'New reel — tap Match and CravePing will find its place.';
+
+  // Share -> CravePing (iOS share extension via expo-sharing): the
+  // extension drops the shared URL in the App Group and opens the app;
+  // pick it up on launch and whenever the app comes to the foreground,
+  // then feed it into the same match flow as a pasted link.
+  useEffect(() => {
+    const takeShared = () => {
+      let payloads: { value?: string }[] = [];
+      try { payloads = getSharedPayloads() ?? []; } catch { return; }
+      if (!payloads.length) return;
+      const url = payloads.map((p) => (p.value ? instagramUrlIn(p.value) : null)).find(Boolean) ?? null;
+      try { clearSharedPayloads(); } catch { /* already cleared */ }
+      setCandidates([]); setMatchedReelUrl(null); setManualMode(false);
+      setTab('pins'); setSub({ k: 'share' });
+      if (url) {
+        setPaste(url); setMatchMsg(''); setPendingSharedUrl(url);
+      } else {
+        setMatchMsg('That share had no Instagram link. Paste a reel link here instead.');
+      }
+    };
+    takeShared();
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') takeShared(); });
+    return () => sub.remove();
+  }, []);
+
+  // Auto-run matching for a just-shared reel (curated matches already
+  // show their place + Pin button, so they need no backend call).
+  useEffect(() => {
+    if (!pendingSharedUrl || paste.trim() !== pendingSharedUrl) return;
+    if (!validPaste || shareMatch || matchBusy) { setPendingSharedUrl(null); return; }
+    setPendingSharedUrl(null);
+    runMatch();
+    // runMatch reads current paste/hint/coords; re-running on its
+    // identity would loop, so it is intentionally not a dependency.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingSharedUrl, paste, validPaste, shareMatch, matchBusy]);
 
   // ── Storage, permissions and sign-in ──
 

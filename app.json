@@ -125,7 +125,22 @@
           "iosGoogleMapsApiKey": "REPLACE_WITH_IOS_MAPS_SDK_KEY"
         }
       ],
-      "expo-video"
+      "expo-video",
+      "./plugins/withShareExtensionTeam.js",
+      [
+        "expo-sharing",
+        {
+          "ios": {
+            "enabled": true,
+            "extensionBundleIdentifier": "com.craveping.app.ShareExtension",
+            "appGroupId": "group.com.craveping.app",
+            "activationRule": {
+              "supportsWebUrlWithMaxCount": 1,
+              "supportsText": true
+            }
+          }
+        }
+      ]
     ],
     "extra": {
       "eas": {
