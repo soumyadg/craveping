@@ -13,7 +13,11 @@
 //
 // Link-only, always: the reel video is NEVER downloaded, copied or
 // stored. We only try to read public page metadata (og:title /
-// og:description / oEmbed title) for caption text. Instagram often
+// og:description / oEmbed title / embed page) for caption text.
+// Comments are NOT available: embed JSON only carries a comment
+// count, and Graph API comments need the creator token. Users can
+// paste a comment into the app hint field instead (treated as
+// extra caption text). Instagram often
 // login-walls this — when it does, metadataFound=false and the app
 // falls back to the user's hint + manual search. Nothing is inserted
 // here: the user confirms a candidate in the app, which then writes
@@ -359,13 +363,48 @@ function decodeEntities(s: string): string {
 
 // ── Instagram metadata (best effort, text only) ──────────────────────
 
+// Full caption from the public embed page JSON
+// (edge_media_to_caption). og:description truncates long captions,
+// which can cut a round-up place list. Comment TEXT is not in the
+// embed payload — only edge_media_to_comment: { count }.
+export function parseEmbedCaption(html: string): string {
+  const m = (html ?? "").match(
+    /edge_media_to_caption\\":\{\\"edges\\":\[\{\\"node\\":\{\\"text\\":\\"([\s\S]*?)\\"\}\}\]/,
+  ) ?? (html ?? "").match(
+    /"edge_media_to_caption":\{"edges":\[\{"node":\{"text":"((?:\\.|[^"\\])*)"\}\}\]/,
+  );
+  if (!m) return "";
+  try {
+    // Embed payload is double-escaped JSON inside a JS string.
+    const once = JSON.parse(`"${m[1]}"`) as string;
+    if (!/\\[nu"]/.test(once)) return once.trim().slice(0, 4000);
+    const twice = JSON.parse(
+      `"${once.replace(/"/g, '\\"').replace(/\n/g, "\\n")}"`,
+    ) as string;
+    return twice.trim().slice(0, 4000);
+  } catch {
+    return "";
+  }
+}
+
 async function fetchCaption(reelUrl: string): Promise<string> {
   const headers = {
     "User-Agent":
       "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
     "Accept-Language": "en",
   };
-  // 1) oEmbed title (often 401 without a token — fine, fall through).
+  // 1) Embed page: full untruncated caption when available.
+  try {
+    const r = await fetch(`${reelUrl}embed/captioned/`, {
+      headers, signal: AbortSignal.timeout(6000),
+    });
+    if (r.ok) {
+      const html = (await r.text()).slice(0, 600_000);
+      const caption = parseEmbedCaption(html);
+      if (caption) return caption;
+    }
+  } catch { /* fall through */ }
+  // 2) oEmbed title (often 401 without a token — fine, fall through).
   try {
     const r = await fetch(
       `https://www.instagram.com/api/v1/oembed/?url=${encodeURIComponent(reelUrl)}`,
@@ -376,7 +415,7 @@ async function fetchCaption(reelUrl: string): Promise<string> {
       if (j?.title) return String(j.title);
     }
   } catch { /* fall through */ }
-  // 2) Public page og: meta. Read text only, capped; og:image ignored.
+  // 3) Public page og: meta. Read text only, capped; og:image ignored.
   try {
     const r = await fetch(reelUrl, { headers, signal: AbortSignal.timeout(6000) });
     if (!r.ok) return "";
@@ -643,14 +682,19 @@ async function handle(req: Request): Promise<Response> {
   const caption = await fetchCaption(reelUrl);
   // The caption's city wins over the user's location: a Rome round-up
   // shared from Kolkata must search Rome, never append "Kolkata".
-  const detectedCity = detectCity(caption);
+  // A pasted comment in the hint field counts as extra caption text:
+  // places are often only named in comments, which we cannot fetch.
+  const detectedCity = detectCity(caption) ?? (hint ? detectCity(hint) : null);
   const city = detectedCity ?? bodyCity;
   // Never bias by user GPS when the caption city differs.
   const centre = detectedCity ? await cityBias(detectedCity, userBias) : null;
   const bias = centre ?? userBias;
 
   // Round-up reel: match every listed place.
-  const listNames = hint ? [] : extractListPlaces(caption);
+  const captionList = extractListPlaces(caption);
+  const listNames = captionList.length >= 2
+    ? captionList
+    : extractListPlaces(hint);
   if (listNames.length >= 2) {
     const places = await matchListPlaces(listNames, city, caption, bias, centre);
     return json({
@@ -665,9 +709,13 @@ async function handle(req: Request): Promise<Response> {
     });
   }
 
-  const queries = queriesFromCaption(caption, hint || null, city);
+  const queries = queriesFromCaption(
+    hint ? `${caption}\n${hint}` : caption,
+    hint && hint.length <= 80 ? hint : null,
+    city,
+  );
   const candidates = queries.length
-    ? await candidatesForQueries(queries, caption, bias,
+    ? await candidatesForQueries(queries, hint ? `${caption}\n${hint}` : caption, bias,
         { city, centre, enforceCity: !!detectedCity })
     : [];
 

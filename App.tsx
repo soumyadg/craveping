@@ -2892,11 +2892,12 @@ export default function App() {
                 <View style={styles.pasteCard}>
                   <TextInput
                     style={styles.pasteInput}
-                    placeholder="Place name / area (optional, helps matching)"
+                    placeholder="Place name / area, or paste a comment with the place info"
                     placeholderTextColor={C.textDim}
                     value={reelHint}
                     onChangeText={setReelHint}
-                    autoCapitalize="words"
+                    multiline
+                    autoCapitalize="sentences"
                     autoCorrect={false}
                   />
                 </View>
