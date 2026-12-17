@@ -453,21 +453,67 @@ async function placesSearch(
     }));
 }
 
+// ── Candidate quality: name similarity + city + type + distance ─────
+// Hard rule: when a city is detected from the caption/metadata, a
+// candidate outside that city is junk (Rome reel, Kolkata places) and
+// is rejected outright — shown as not-found, never as a wrong match.
+export function haversineKm(
+  a: { latitude: number; longitude: number },
+  b: { latitude: number; longitude: number },
+): number {
+  const R = 6371, rad = Math.PI / 180;
+  const dLat = (b.latitude - a.latitude) * rad;
+  const dLng = (b.longitude - a.longitude) * rad;
+  const h = Math.sin(dLat / 2) ** 2 +
+    Math.cos(a.latitude * rad) * Math.cos(b.latitude * rad) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+export function candidateInCity(
+  c: { city: string | null; address: string | null; lat: number; lng: number },
+  city: string,
+  centre?: { latitude: number; longitude: number } | null,
+): boolean {
+  if (normalizeCity(c.city) === city) return true;
+  if (c.address && new RegExp(`\\b${city.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(c.address)) return true;
+  // Suburb/area names differ from the city: proximity to the detected
+  // city centre (<=60km) still counts as that city.
+  if (centre && haversineKm(centre, { latitude: c.lat, longitude: c.lng }) <= 60) return true;
+  return false;
+}
+
+function nameTokens(s: string): string[] {
+  return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .split(/[^a-z0-9]+/).filter((t) => t.length > 2);
+}
+
 function scoreCandidate(
   c: Omit<Candidate, "confidence" | "why">,
   query: string,
   queryRank: number,
   caption: string,
+  city?: string | null,
+  centre?: { latitude: number; longitude: number } | null,
 ): { confidence: number; why: string } {
-  let score = 0.55 - queryRank * 0.08;
-  const nameTokens = c.name.toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length > 2);
+  let score = 0.42 - queryRank * 0.06;
+  const candTokens = nameTokens(c.name);
+  const queryTokens = nameTokens(query).filter((t) => !city || t !== city.toLowerCase());
   const hay = `${query} ${caption}`.toLowerCase();
-  const hits = nameTokens.filter((t) => hay.includes(t)).length;
-  if (nameTokens.length) score += 0.3 * (hits / nameTokens.length);
+  const hits = candTokens.filter((t) => hay.includes(t)).length;
+  const queryHits = queryTokens.filter((t) => candTokens.includes(t)).length;
+  if (candTokens.length) score += 0.28 * (hits / candTokens.length);
+  if (queryTokens.length) score += 0.22 * (queryHits / queryTokens.length);
   if (c.types.some((t) => FOOD_TYPES.has(t))) score += 0.1;
+  else if (c.types.some((t) => /tourist|museum|park|landmark|point_of_interest|establishment/.test(t))) score += 0.02;
   else score -= 0.15;
+  if (city && candidateInCity(c, city, centre)) score += 0.08;
+  if (centre) {
+    const km = haversineKm(centre, { latitude: c.lat, longitude: c.lng });
+    if (km > 60) score -= 0.35;
+    else if (km > 25) score -= 0.08;
+  }
   const confidence = Math.max(0.05, Math.min(0.97, score));
-  const why = hits === nameTokens.length && hits > 0
+  const why = hits === candTokens.length && hits > 0
     ? "Name matches the reel text"
     : queryRank === 0
       ? "Top result for the best guess"
@@ -479,23 +525,29 @@ async function candidatesForQueries(
   queries: string[],
   caption: string,
   bias: { latitude: number; longitude: number },
+  opts?: { city?: string | null; centre?: { latitude: number; longitude: number } | null; enforceCity?: boolean },
 ): Promise<Candidate[]> {
   const byId = new Map<string, Candidate>();
   for (let rank = 0; rank < queries.length; rank++) {
     const results = await placesSearch(queries[rank], bias);
     results.forEach((c, i) => {
+      // Wrong-city rejection: detected caption city is authoritative.
+      if (opts?.enforceCity && opts.city &&
+        !candidateInCity(c, opts.city, opts.centre)) return;
       const key = c.googlePlaceId ?? `${c.name}|${c.lat}|${c.lng}`;
-      const { confidence, why } = scoreCandidate(c, queries[rank], rank, caption);
+      const { confidence, why } = scoreCandidate(c, queries[rank], rank, caption, opts?.city, opts?.centre);
       const adjusted = Math.max(0.05, confidence - i * 0.03);
       const existing = byId.get(key);
       if (!existing || adjusted > existing.confidence) {
         byId.set(key, { ...c, confidence: Math.round(adjusted * 100) / 100, why });
       }
     });
-    // A confident hit from an early query is enough; save API calls.
     if ([...byId.values()].some((c) => c.confidence >= 0.85)) break;
   }
+  // Confidence floor: below this it is junk — not-found/manual beats
+  // showing a wrong place.
   return [...byId.values()]
+    .filter((c) => c.confidence >= 0.5)
     .sort((a, b) => b.confidence - a.confidence)
     .slice(0, 5);
 }
@@ -522,6 +574,7 @@ async function matchListPlaces(
   city: string,
   caption: string,
   bias: { latitude: number; longitude: number },
+  centre?: { latitude: number; longitude: number } | null,
 ): Promise<{ query: string; candidate: Candidate | null }[]> {
   return Promise.all(names.map(async (name) => {
     const query = name.toLowerCase().includes(city.toLowerCase())
@@ -529,7 +582,8 @@ async function matchListPlaces(
     const results = await placesSearch(query, bias);
     let best: Candidate | null = null;
     results.forEach((c, i) => {
-      const { confidence, why } = scoreCandidate(c, query, 0, caption);
+      if (!candidateInCity(c, city, centre ?? bias)) return;
+      const { confidence, why } = scoreCandidate(c, query, 0, caption, city, centre ?? bias);
       const adjusted = Math.round(Math.max(0.05, confidence - i * 0.03) * 100) / 100;
       if (!best || adjusted > best.confidence) best = { ...c, confidence: adjusted, why };
     });
@@ -539,7 +593,7 @@ async function matchListPlaces(
       const b: Candidate = best;
       const tokens = name.toLowerCase().split(/[^a-z0-9à-ÿ]+/).filter((t) => t.length > 2);
       const nameHit = tokens.some((t) => b.name.toLowerCase().includes(t));
-      if (!nameHit && b.confidence < 0.6) best = null;
+      if ((!nameHit && b.confidence < 0.65) || b.confidence < 0.5) best = null;
     }
     return { query: name, candidate: best };
   }));
@@ -589,13 +643,16 @@ async function handle(req: Request): Promise<Response> {
   const caption = await fetchCaption(reelUrl);
   // The caption's city wins over the user's location: a Rome round-up
   // shared from Kolkata must search Rome, never append "Kolkata".
-  const city = detectCity(caption) ?? bodyCity;
-  const bias = city === bodyCity ? userBias : await cityBias(city, userBias);
+  const detectedCity = detectCity(caption);
+  const city = detectedCity ?? bodyCity;
+  // Never bias by user GPS when the caption city differs.
+  const centre = detectedCity ? await cityBias(detectedCity, userBias) : null;
+  const bias = centre ?? userBias;
 
   // Round-up reel: match every listed place.
   const listNames = hint ? [] : extractListPlaces(caption);
   if (listNames.length >= 2) {
-    const places = await matchListPlaces(listNames, city, caption, bias);
+    const places = await matchListPlaces(listNames, city, caption, bias, centre);
     return json({
       reelId,
       reelUrl,
@@ -610,7 +667,8 @@ async function handle(req: Request): Promise<Response> {
 
   const queries = queriesFromCaption(caption, hint || null, city);
   const candidates = queries.length
-    ? await candidatesForQueries(queries, caption, bias)
+    ? await candidatesForQueries(queries, caption, bias,
+        { city, centre, enforceCity: !!detectedCity })
     : [];
 
   return json({
