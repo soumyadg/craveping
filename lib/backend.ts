@@ -10,7 +10,7 @@
 // The service_role key and the Google Places key never go in the app.
 
 import 'react-native-url-polyfill/auto';
-import { classifyFood, cityFromAddress } from './classify';
+import { classifyFood, cityFromAddress, normalizeCity } from './classify';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import type { Session, SupabaseClient, User } from '@supabase/supabase-js';
@@ -161,7 +161,7 @@ async function remotePin(userId: string, place: SyncPlace): Promise<void> {
         : null,
     source: 'curated',
     // City tab + food types, classified automatically on every pin.
-    city: place.city ?? cityFromAddress(place.address) ?? 'Kolkata',
+    city: normalizeCity(place.city) ?? cityFromAddress(place.address) ?? 'Kolkata',
     cuisines: place.cuisines?.length
       ? place.cuisines
       : classifyFood({ name: place.name, type: place.type, address: place.address }),
@@ -387,7 +387,7 @@ export async function saveUserPin(
   source: 'shared_reel' | 'manual',
 ): Promise<UserPinRow> {
   if (!supabase) throw new Error('Backend not configured');
-  const city = candidate.city ?? cityFromAddress(candidate.address) ?? 'Kolkata';
+  const city = normalizeCity(candidate.city) ?? cityFromAddress(candidate.address) ?? 'Kolkata';
   const row = {
     user_id: userId,
     place_id: null,

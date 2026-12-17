@@ -29,6 +29,7 @@ import {
   signInWithProviderToken, supabase, supabaseConfigured, syncPinChange,
 } from './lib/backend';
 import type { MatchCandidate } from './lib/backend';
+import { normalizeCity } from './lib/classify';
 
 type Place = {
   id: number; name: string; lat: number; lng: number; reel: string | null;
@@ -240,7 +241,7 @@ const CITIES = ['Kolkata', 'London', 'Paris', 'Los Angeles', 'San Francisco', 'S
 const KNOWN_CITIES = ['New York', 'Kolkata', 'Paris', 'London', 'Toronto', 'Stockholm',
   'Los Angeles', 'San Francisco', 'Mumbai', 'Delhi', 'Bengaluru', 'Dubai', 'Singapore'];
 const cityOf = (p: Place): string => {
-  if (p.city) return p.city;
+  if (p.city) return normalizeCity(p.city) ?? p.city;
   const hay = `${p.address ?? ''} ${p.area ?? ''}`.toLowerCase();
   const named = KNOWN_CITIES.find((c) => hay.includes(c.toLowerCase()));
   if (named) return named;
@@ -1247,10 +1248,10 @@ export default function App() {
           fetchUserPins(user.userId).then((rows) => {
             setUserPlaces(rows.map((r, i) => ({
               id: -(i + 1), name: r.name, lat: r.lat, lng: r.lng,
-              reel: r.reel_url, area: r.city, address: r.address,
+              reel: r.reel_url, area: normalizeCity(r.city), address: r.address,
               type: null, cuisines: r.cuisines ?? [],
               creatorsChoice: false, excluded: false,
-              googlePlaceId: r.google_place_id, city: r.city,
+              googlePlaceId: r.google_place_id, city: normalizeCity(r.city),
             })));
           }).catch(() => {});
         }
@@ -1573,18 +1574,18 @@ export default function App() {
         place = {
           id: -(100000 + userPlaces.length + 1), name: row.name,
           lat: row.lat, lng: row.lng, reel: row.reel_url,
-          area: row.city, address: row.address, type: null,
+          area: normalizeCity(row.city), address: row.address, type: null,
           cuisines: row.cuisines ?? [], creatorsChoice: false,
-          excluded: false, googlePlaceId: row.google_place_id, city: row.city,
+          excluded: false, googlePlaceId: row.google_place_id, city: normalizeCity(row.city),
         };
       } else {
         // DEV/local login: keep on-device only, no sync.
         place = {
           id: -(100000 + userPlaces.length + 1), name: c.name,
-          lat: c.lat, lng: c.lng, reel: reelUrl, area: c.city,
+          lat: c.lat, lng: c.lng, reel: reelUrl, area: normalizeCity(c.city),
           address: c.address, type: null, cuisines: [],
           creatorsChoice: false, excluded: false,
-          googlePlaceId: c.googlePlaceId, city: c.city,
+          googlePlaceId: c.googlePlaceId, city: normalizeCity(c.city),
         };
       }
       setUserPlaces((prev) => [...prev.filter((x) => x.googlePlaceId !== place.googlePlaceId || !place.googlePlaceId), place]);
@@ -3191,16 +3192,21 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   },
   stopPinFinal: { backgroundColor: '#1d4ed8', width: 44, height: 44, borderRadius: 22 },
   stopPinText: { color: '#fff', fontSize: 17, fontWeight: '800' },
-  heroMsg: { color: C.accent, fontSize: 14, fontWeight: '600', marginTop: 14, textAlign: 'center' },
+  heroMsg: {
+    color: '#f5e6c8', fontSize: 14, fontWeight: '600', marginTop: 14, textAlign: 'center',
+    backgroundColor: 'rgba(20,16,12,0.82)', borderRadius: 999,
+    paddingHorizontal: 16, paddingVertical: 9, overflow: 'hidden', alignSelf: 'center',
+  },
   destGo: {
     width: 40, height: 40, borderRadius: 20, backgroundColor: C.accent,
     alignItems: 'center', justifyContent: 'center', marginLeft: 8,
   },
   routeErrorBanner: {
-    marginTop: 10, backgroundColor: C.accent, borderRadius: 14,
-    paddingHorizontal: 14, paddingVertical: 10,
+    marginTop: 10, backgroundColor: 'rgba(20,16,12,0.88)', borderRadius: 999,
+    paddingHorizontal: 16, paddingVertical: 10,
+    borderWidth: 1, borderColor: 'rgba(245,230,200,0.35)',
   },
-  routeErrorText: { color: '#ffffff', fontSize: 14, fontWeight: '700' },
+  routeErrorText: { color: '#f5e6c8', fontSize: 14, fontWeight: '600', textAlign: 'center' },
   heroDetourLabel: {
     color: C.textSub, fontSize: 15, fontWeight: '600', marginTop: 24,
     textShadowColor: C.bg, textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 8,

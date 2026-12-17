@@ -54,6 +54,34 @@ export function classifyFood(input: {
   return found;
 }
 
+// Plain city name for tabs: strip administrative wrappers Google
+// returns ("Città metropolitana di Roma Capitale" -> "Rome") and map
+// common exonyms to the English name people actually say.
+const CITY_EXONYMS: Record<string, string> = {
+  roma: 'Rome', milano: 'Milan', firenze: 'Florence', venezia: 'Venice',
+  napoli: 'Naples', torino: 'Turin', genova: 'Genoa', bologna: 'Bologna',
+  wien: 'Vienna', praha: 'Prague', warszawa: 'Warsaw', lisboa: 'Lisbon',
+  sevilla: 'Seville', 'münchen': 'Munich', munchen: 'Munich',
+  'köln': 'Cologne', koln: 'Cologne', athina: 'Athens',
+  'athína': 'Athens', moskva: 'Moscow', calcutta: 'Kolkata',
+  bombay: 'Mumbai', madras: 'Chennai', bangalore: 'Bengaluru',
+};
+const CITY_WRAPPERS = [
+  /^città metropolitana di\s+/i, /^citta metropolitana di\s+/i,
+  /^metropolitan city of\s+/i, /^province of\s+/i, /^provincia di\s+/i,
+  /^provincia de\s+/i, /^county of\s+/i, /^district of\s+/i,
+  /^municipality of\s+/i, /^comune di\s+/i, /^ville de\s+/i,
+  /^stadt\s+/i, /^greater\s+/i,
+];
+export function normalizeCity(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  let city = raw.trim();
+  for (const re of CITY_WRAPPERS) city = city.replace(re, '');
+  city = city.replace(/\s+(capitale|county|district|province|metropolitan area)$/i, '').trim();
+  if (!city) return null;
+  return CITY_EXONYMS[city.toLowerCase()] ?? city;
+}
+
 // City from Google Places addressComponents (locality first). Any city
 // in the world works; there is no fixed list.
 export function cityFromAddressComponents(
@@ -62,7 +90,7 @@ export function cityFromAddressComponents(
   if (!components) return null;
   for (const kind of ['locality', 'postal_town', 'administrative_area_level_2', 'administrative_area_level_1']) {
     const hit = components.find((c) => c.types?.includes(kind));
-    if (hit?.longText) return hit.longText;
+    if (hit?.longText) return normalizeCity(hit.longText);
   }
   return null;
 }
@@ -76,7 +104,7 @@ export function cityFromAddress(address: string | null | undefined): string | nu
   for (let i = parts.length - 1; i >= 0; i -= 1) {
     const cleaned = parts[i].replace(/\b\d{3,}(-\d+)?\b/g, '').trim();
     if (cleaned && !/^(india|japan|usa|united states|uk|united kingdom|france|canada|sweden|uae|singapore)$/i.test(cleaned)
-      && cleaned.split(' ').length <= 3 && !/\d/.test(cleaned)) return cleaned;
+      && cleaned.split(' ').length <= 5 && !/\d/.test(cleaned)) return normalizeCity(cleaned);
   }
   return null;
 }
