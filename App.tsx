@@ -1044,7 +1044,8 @@ export default function App() {
   const [manualMode, setManualMode] = useState(false);
   const [manualQuery, setManualQuery] = useState('');
   const [pinMsg, setPinMsg] = useState('');
-  const [stops, setStops] = useState<string[]>(['']);
+  type StopInput = string | { name: string; lat: number; lng: number };
+  const [stops, setStops] = useState<StopInput[]>(['']);
   const [detour, setDetour] = useState<5 | 10 | 15 | 20>(5);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [navigating, setNavigating] = useState(false);
@@ -1052,7 +1053,7 @@ export default function App() {
   const [mapHeading, setMapHeading] = useState(0);
   const [carHeading, setCarHeading] = useState(0);
   const carCamRef = useRef<{ lat: number; lng: number; heading: number } | null>(null);
-  type Suggestion = { main: string; secondary: string; text: string };
+  type Suggestion = { main: string; secondary: string; text: string; lat?: number; lng?: number };
   const [suggestions, setSuggestions] = useState<{ stop: number; items: Suggestion[] } | null>(null);
   const suggestTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suggestSeq = useRef(0);
@@ -1062,6 +1063,7 @@ export default function App() {
   const [route, setRoute] = useState<RouteResult | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeMsg, setRouteMsg] = useState('');
+  const [routeError, setRouteError] = useState('');
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [dismissedId, setDismissedId] = useState<number | null>(null);
   const loaded = useRef(false);
@@ -1280,7 +1282,7 @@ export default function App() {
     if (!route?.detours?.length) return;
     let live = true;
     Promise.all(route.detours.map(async (d) => {
-      const place = PLACES_BY_ID.get(d.id);
+      const place = PLACES_BY_ID.get(d.id) ?? userPlaces.find((p) => p.id === d.id);
       return [d.id, place ? await fetchHours(place) : null] as const;
     })).then((rows) => {
       if (live) setHoursById((prev) => ({ ...prev, ...Object.fromEntries(rows) }));
@@ -1743,7 +1745,7 @@ export default function App() {
     );
   }
 
-  const startRoute = async (override?: { index: number; text: string } | { stops: (string | { name: string; lat: number; lng: number })[] }) => {
+  const startRoute = async (override?: { index: number; text: string | { name: string; lat: number; lng: number } } | { stops: (string | { name: string; lat: number; lng: number })[] }) => {
     setSuggestions(null);
     const effective = override && 'stops' in override
       ? override.stops
@@ -1755,10 +1757,11 @@ export default function App() {
       .filter(Boolean).slice(0, 4);
     const lastStop = stopTexts[stopTexts.length - 1];
     const destination = typeof lastStop === 'string' ? lastStop : lastStop?.name ?? '';
-    if (!destination) { setRouteMsg('Type a destination first.'); return; }
+    if (!destination) { setRouteMsg('Type a destination first.'); setRouteError('Type a destination first.'); return; }
     if (routeLoading) return;
     if (!ROUTE_PROXY_URL) {
-      setRouteMsg('Routing is not available right now. Please try again in a bit.');
+      const msg = 'Routing is not available right now. Please try again in a bit.';
+      setRoute(null); setNavigating(false); setRouteMsg(msg); setRouteError(msg);
       return;
     }
     // No GPS fix, or a far-away fix (simulator default location is
@@ -1767,6 +1770,7 @@ export default function App() {
     const usingFallback = !coords || distKm(coords.lat, coords.lng, KOLKATA.lat, KOLKATA.lng) > 100;
     const origin = usingFallback ? { lat: 22.5874, lng: 88.5001 } : coords;
     setRouteLoading(true);
+    setRouteError('');
     setRouteMsg(usingFallback
       ? 'Routing from New Town…'
       : `Finding route to ${destination}…`);
@@ -1781,14 +1785,25 @@ export default function App() {
           // Ask for up to 10 so the 2/5/10 chips can filter locally
           // without another (paid) Routes call per chip tap.
           maxDetourMinutes: 20,
-          places: PLACES.slice(0, 250).map((p) => ({ id: p.id, lat: p.lat, lng: p.lng })),
+          // Nearest-to-origin first: PLACES order is Kolkata then
+          // cities, so a plain slice(0, 250) silently dropped every
+          // Delhi/Bengaluru/New York place (290 active > 250 cap).
+          // Own saved-reel places (userPlaces) must be candidates too.
+          places: [...PLACES, ...userPlaces]
+            .sort((a, b) => distKm(origin.lat, origin.lng, a.lat, a.lng)
+              - distKm(origin.lat, origin.lng, b.lat, b.lng))
+            .slice(0, 250)
+            .map((p) => ({ id: p.id, lat: p.lat, lng: p.lng })),
         }),
       });
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.destination || !Array.isArray(data?.coordinates)) {
-        setRouteMsg(data?.error === 'destination_not_found'
-          ? `Could not find “${data?.stop ?? destination}” near Kolkata. Try adding the area, e.g. “${data?.stop ?? destination}, Kolkata”.`
-          : 'Could not get that route just now. Check your connection and try again.');
+        // Never leave the old route silently on screen: clear it and
+        // show the error on the map itself.
+        const msg = data?.error === 'destination_not_found'
+          ? `Could not find “${data?.stop ?? destination}”. Try adding the area, e.g. “${data?.stop ?? destination}, Kolkata”.`
+          : 'Could not get that route just now. Check your connection and try again.';
+        setRoute(null); setNavigating(false); setRouteMsg(msg); setRouteError(msg);
         return;
       }
       const result = data as RouteResult;
@@ -1808,7 +1823,8 @@ export default function App() {
         setTimeout(fit, 400);
       }
     } catch {
-      setRouteMsg('Could not get that route just now. Check your connection and try again.');
+      const msg = 'Could not get that route just now. Check your connection and try again.';
+      setRoute(null); setNavigating(false); setRouteMsg(msg); setRouteError(msg);
     } finally {
       setRouteLoading(false);
     }
@@ -1817,6 +1833,7 @@ export default function App() {
   const clearRoute = () => {
     setRoute(null);
     setRouteMsg('');
+    setRouteError('');
     setStops(['']);
     setNavigating(false);
     Speech.stop();
@@ -1830,7 +1847,7 @@ export default function App() {
     // Exact coordinates, never a text search: "Chinatown Eatery,
     // Kolkata" text-resolved to Tangra and added 45 minutes.
     const via = { name: place.name, lat: place.lat, lng: place.lng };
-    const current = stops.map((t) => t.trim()).filter(Boolean);
+    const current = stops.filter((t) => (typeof t === 'string' ? t.trim() : t));
     const next: (string | typeof via)[] = !route || current.length === 0
       ? [via]
       : current.length < 4
@@ -1851,8 +1868,9 @@ export default function App() {
     // Route INSIDE CravePing: ask the route-proxy backend (Google Routes
     // API, traffic-aware) and draw the polyline here. Never opens the
     // Google Maps app.
-    const setStop = (i: number, v: string) =>
+    const setStop = (i: number, v: StopInput) =>
       setStops((prev) => prev.map((t, j) => (j === i ? v : t)));
+    const stopText = (t: StopInput) => (typeof t === 'string' ? t : t.name);
     const addStop = () => setStops((prev) => (prev.length < 4 ? [...prev, ''] : prev));
     // ✕ clears the last search: text, suggestions and any route from it.
     const clearSearch = (i: number) => {
@@ -1860,7 +1878,7 @@ export default function App() {
       setSuggestions(null);
       suggestSession.current = '';
       if (route) { setRoute(null); setNavigating(false); Speech.stop(); }
-      setRouteMsg('');
+      setRouteMsg(''); setRouteError('');
     };
     const removeStop = (i: number) =>
       setStops((prev) => (prev.length > 1 ? prev.filter((_, j) => j !== i) : prev));
@@ -1873,13 +1891,16 @@ export default function App() {
       if (suggestTimer.current) clearTimeout(suggestTimer.current);
       if (q.length < 2) { setSuggestions(null); return; }
       const words = norm(q).split(/\s+/).filter(Boolean);
-      const local = PLACES
+      const local: Suggestion[] = [...PLACES, ...userPlaces]
         .filter((pl) => words.every((w) => norm(`${pl.name} ${pl.area ?? ''}`).includes(w)))
         .slice(0, 5)
         .map((pl) => ({
           main: pl.name,
           secondary: [pl.area, pl.address].filter(Boolean).join(' · '),
-          text: pl.address ? `${pl.name}, ${pl.address}` : pl.name,
+          text: pl.name,
+          // Exact coordinates: picking a CravePing place must never
+          // fall back to a text search (wrong branch / not found).
+          lat: pl.lat, lng: pl.lng,
         }));
       setSuggestions({ stop: stopIndex, items: local });
       const seq = ++suggestSeq.current;
@@ -1903,20 +1924,27 @@ export default function App() {
           });
           const data = await res.json().catch(() => null);
           if (seq !== suggestSeq.current) return;
-          const items = Array.isArray(data?.suggestions)
-            ? (data.suggestions as Suggestion[]).filter((x) => x && x.main).slice(0, 5)
+          const google = Array.isArray(data?.suggestions)
+            ? (data.suggestions as Suggestion[]).filter((x) => x && x.main)
             : [];
+          // CravePing places first (they carry exact coordinates);
+          // Google fills the rest, deduped by name.
+          const seen = new Set(local.map((x) => norm(x.main)));
+          const items = [...local, ...google.filter((x) => !seen.has(norm(x.main)))].slice(0, 6);
           if (items.length) setSuggestions({ stop: stopIndex, items });
         } catch { /* local suggestions stay */ }
       }, 250);
     };
 
     const pickSuggestion = (stopIndex: number, item: Suggestion) => {
-      setStop(stopIndex, item.text);
+      const value: StopInput = item.lat != null && item.lng != null
+        ? { name: item.main, lat: item.lat, lng: item.lng }
+        : item.text;
+      setStop(stopIndex, value);
       setSuggestions(null);
       suggestSession.current = '';
       if (stopIndex === stops.length - 1) {
-        startRoute({ index: stopIndex, text: item.text });
+        startRoute({ index: stopIndex, text: value });
       }
     };
 
@@ -2011,9 +2039,9 @@ export default function App() {
           const st = hoursStatus(h, new Date(Date.now() + (d.extraMinutes + 10) * 60000));
           return !st || st.open;
         })
-        .map((d) => ({ place: PLACES_BY_ID.get(d.id), extra: d.extraMinutes }))
+        .map((d) => ({ place: PLACES_BY_ID.get(d.id) ?? userPlaces.find((p) => p.id === d.id), extra: d.extraMinutes }))
         .filter((d): d is { place: Place; extra: number } => !!d.place)
-        .filter((d) => source !== 'mine' || pins.includes(d.place.id))
+        .filter((d) => source !== 'mine' || pins.includes(d.place.id) || d.place.id < 0)
       : [];
     // On a route, show only places on the way within the chosen detour
     // (the destination pin is drawn separately). Clearing the route
@@ -2048,13 +2076,24 @@ export default function App() {
           {route && route.coordinates.length > 1 && (
             <Polyline coordinates={route.coordinates} strokeColor={C.blue} strokeWidth={5} />
           )}
+          {visibleMapPlaces.map((p) => (
+            <Marker
+              key={p.id}
+              coordinate={{ latitude: p.lat, longitude: p.lng }}
+              title={p.name}
+              pinColor={selectedId === p.id ? C.gold : p.creatorsChoice ? C.gold : C.pin}
+              opacity={heroMode ? 0.32 : 1}
+              zIndex={1}
+              onPress={() => setSelectedId(p.id)}
+            />
+          ))}
           {route?.origin && !navigating && (
             <Marker
               coordinate={{ latitude: route.origin.lat, longitude: route.origin.lng }}
               title="Start"
               anchor={{ x: 0.5, y: 0.5 }}
               tracksViewChanges={false}
-              zIndex={9}
+              zIndex={25}
             >
               <View style={styles.startPin}><View style={styles.startPinDot} /></View>
             </Marker>
@@ -2066,10 +2105,10 @@ export default function App() {
               title={`${'ABCD'[i]} · ${st.name}`}
               anchor={{ x: 0.5, y: 0.5 }}
               tracksViewChanges={false}
-              zIndex={10}
+              zIndex={30}
             >
               <View style={[styles.stopPin, i === arr.length - 1 && styles.stopPinFinal]}>
-                <Text style={styles.stopPinText}>{i === arr.length - 1 ? '⚑' : 'ABCD'[i]}</Text>
+                <Text style={styles.stopPinText}>{'ABCD'[i]}</Text>
               </View>
             </Marker>
           ))}
@@ -2080,7 +2119,7 @@ export default function App() {
                 : route.coordinates[0]}
               anchor={{ x: 0.5, y: 0.5 }}
               tracksViewChanges
-              zIndex={20}
+              zIndex={40}
             >
               <View style={[styles.navArrowWrap, {
                 transform: [{ rotate: `${carHeading - mapHeading}deg` }],
@@ -2091,16 +2130,6 @@ export default function App() {
               </View>
             </Marker>
           )}
-          {visibleMapPlaces.map((p) => (
-            <Marker
-              key={p.id}
-              coordinate={{ latitude: p.lat, longitude: p.lng }}
-              title={p.name}
-              pinColor={selectedId === p.id ? C.gold : p.creatorsChoice ? C.gold : C.pin}
-              opacity={heroMode ? 0.32 : 1}
-              onPress={() => setSelectedId(p.id)}
-            />
-          ))}
         </MapView>
 
         {heroMode && <View style={styles.heroScrim} pointerEvents="none" />}
@@ -2160,7 +2189,7 @@ export default function App() {
                   <View style={styles.stopLetter}><Text style={styles.stopLetterText}>{'ABCD'[i]}</Text></View>
                   <TextInput
                     style={styles.heroInput}
-                    value={stop}
+                    value={stopText(stop)}
                     onChangeText={(v) => { setStop(i, v); fetchSuggestions(i, v); }}
                     placeholder={i === 0 ? 'Search destination' : `Stop ${'ABCD'[i]}`}
                     placeholderTextColor={C.textDim}
@@ -2172,7 +2201,7 @@ export default function App() {
                       accessibilityRole="button" accessibilityLabel={`Remove stop ${'ABCD'[i]}`}>
                       <Text style={styles.stopRemove}>✕</Text>
                     </Pressable>
-                  ) : stop.trim() ? (
+                  ) : stopText(stop).trim() ? (
                     <Pressable hitSlop={10} onPress={() => clearSearch(i)}
                       accessibilityRole="button" accessibilityLabel="Clear search">
                       <Text style={styles.stopRemove}>✕</Text>
@@ -2212,7 +2241,7 @@ export default function App() {
             <View style={styles.stopLetter}><Text style={styles.stopLetterText}>{'ABCD'[i]}</Text></View>
             <TextInput
               style={styles.destInput}
-              value={stop}
+              value={stopText(stop)}
               onChangeText={(v) => { setStop(i, v); fetchSuggestions(i, v); }}
               placeholder={i === 0 ? 'Where to? Search destination' : `Stop ${'ABCD'[i]}`}
               placeholderTextColor={C.textDim}
@@ -2224,24 +2253,36 @@ export default function App() {
                 accessibilityRole="button" accessibilityLabel={`Remove stop ${'ABCD'[i]}`}>
                 <Text style={styles.stopRemove}>✕</Text>
               </Pressable>
-            ) : stop.trim() ? (
+            ) : stopText(stop).trim() ? (
               <Pressable hitSlop={10} onPress={() => clearSearch(i)}
                 accessibilityRole="button" accessibilityLabel="Clear search">
                 <Text style={styles.stopRemove}>✕</Text>
               </Pressable>
             ) : null}
-            {routeLoading
-              ? <ActivityIndicator color={C.accent} style={styles.destAvatar} />
-              : (
-                <Pressable hitSlop={8} onPress={toggleTheme} style={styles.destAvatar}>
-                  {theme === 'dark'
-                    ? <SunIcon size={17} color="#e8a100" />
-                    : <MoonIcon size={16} color="#3b3b46" cutout={C.surface} />}
-                </Pressable>
-              )}
+            {i === stops.length - 1 ? (
+              <Pressable
+                style={[styles.destGo, routeLoading && styles.btnOff]}
+                onPress={() => startRoute()} disabled={routeLoading}
+                accessibilityRole="button" accessibilityLabel="Start route">
+                {routeLoading
+                  ? <ActivityIndicator color={C.onAccent} />
+                  : <Text style={styles.heroGoText}>▶</Text>}
+              </Pressable>
+            ) : i === 0 ? (
+              <Pressable hitSlop={8} onPress={toggleTheme} style={styles.destAvatar}>
+                {theme === 'dark'
+                  ? <SunIcon size={17} color="#e8a100" />
+                  : <MoonIcon size={16} color="#3b3b46" cutout={C.surface} />}
+              </Pressable>
+            ) : null}
           </View>
           ))}
           {suggestionList(suggestions?.stop ?? -1)}
+          {!!routeError && (
+            <View style={styles.routeErrorBanner}>
+              <Text style={styles.routeErrorText}>{routeError}</Text>
+            </View>
+          )}
           {stops.length < 4 && (
             <Pressable style={styles.addStopBtnTop} onPress={addStop}
               accessibilityRole="button" accessibilityLabel="Add a stop">
@@ -3104,6 +3145,15 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   stopPinFinal: { backgroundColor: '#1d4ed8', width: 44, height: 44, borderRadius: 22 },
   stopPinText: { color: '#fff', fontSize: 17, fontWeight: '800' },
   heroMsg: { color: C.accent, fontSize: 14, fontWeight: '600', marginTop: 14, textAlign: 'center' },
+  destGo: {
+    width: 40, height: 40, borderRadius: 20, backgroundColor: C.accent,
+    alignItems: 'center', justifyContent: 'center', marginLeft: 8,
+  },
+  routeErrorBanner: {
+    marginTop: 10, backgroundColor: C.accent, borderRadius: 14,
+    paddingHorizontal: 14, paddingVertical: 10,
+  },
+  routeErrorText: { color: '#ffffff', fontSize: 14, fontWeight: '700' },
   heroDetourLabel: {
     color: C.textSub, fontSize: 15, fontWeight: '600', marginTop: 24,
     textShadowColor: C.bg, textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 8,
