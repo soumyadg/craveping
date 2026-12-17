@@ -28,7 +28,7 @@ import {
   fetchUserPins, matchReel, saveUserPin, searchPlaceCandidates,
   signInWithProviderToken, supabase, supabaseConfigured, syncPinChange,
 } from './lib/backend';
-import type { MatchCandidate } from './lib/backend';
+import type { MatchCandidate, ReelMatchPlace } from './lib/backend';
 import { normalizeCity } from './lib/classify';
 
 type Place = {
@@ -1051,6 +1051,9 @@ export default function App() {
   const [matchBusy, setMatchBusy] = useState(false);
   const [matchMsg, setMatchMsg] = useState('');
   const [candidates, setCandidates] = useState<MatchCandidate[]>([]);
+  // Round-up reel: every listed place + which are already pinned.
+  const [matchPlaces, setMatchPlaces] = useState<ReelMatchPlace[]>([]);
+  const [pinnedMatchKeys, setPinnedMatchKeys] = useState<string[]>([]);
   const [matchedReelUrl, setMatchedReelUrl] = useState<string | null>(null);
   const [manualMode, setManualMode] = useState(false);
   const [manualQuery, setManualQuery] = useState('');
@@ -1180,7 +1183,7 @@ export default function App() {
     ? 'Paste an Instagram reel or share link to find its place.'
     : !validPaste
       ? 'Paste an Instagram reel or share link (instagram.com/reel/... or /share/...).'
-      : shareMatch || matchBusy || candidates.length > 0
+      : shareMatch || matchBusy || candidates.length > 0 || matchPlaces.length > 0
         ? null
         : 'New reel — tap Match and CravePing will find its place.';
 
@@ -1195,7 +1198,7 @@ export default function App() {
       if (!payloads.length) return;
       const url = payloads.map((p) => (p.value ? instagramUrlIn(p.value) : null)).find(Boolean) ?? null;
       try { clearSharedPayloads(); } catch { /* already cleared */ }
-      setCandidates([]); setMatchedReelUrl(null); setManualMode(false);
+      setCandidates([]); setMatchPlaces([]); setPinnedMatchKeys([]); setMatchedReelUrl(null); setManualMode(false);
       setTab('pins'); setSub({ k: 'share' });
       if (url) {
         setPaste(url); setMatchMsg(''); setPendingSharedUrl(url);
@@ -1548,7 +1551,7 @@ export default function App() {
   // Reel -> place matching: paste a new reel, get candidates, confirm.
   async function runMatch() {
     if (!validPaste || matchBusy) return;
-    setMatchBusy(true); setMatchMsg(''); setCandidates([]); setManualMode(false);
+    setMatchBusy(true); setMatchMsg(''); setCandidates([]); setMatchPlaces([]); setPinnedMatchKeys([]); setManualMode(false);
     try {
       const r = await matchReel({
         reelUrl: paste.trim(),
@@ -1557,8 +1560,19 @@ export default function App() {
         lat: coords?.lat, lng: coords?.lng,
       });
       setMatchedReelUrl(r.reelUrl);
-      setCandidates(r.candidates);
-      if (!r.candidates.length) {
+      if (r.places.length > 1) {
+        // Round-up reel: show every listed place, pin one or all.
+        setMatchPlaces(r.places);
+        setCandidates([]);
+        const found = r.places.filter((p) => p.candidate).length;
+        setMatchMsg(found === r.places.length
+          ? ''
+          : `Found ${found} of ${r.places.length} places — search manually for the rest below.`);
+        if (!found) setManualMode(true);
+      } else {
+        setCandidates(r.candidates);
+      }
+      if (!r.candidates.length && r.places.length <= 1) {
         setMatchMsg(r.metadataFound
           ? 'No confident place found from that reel. Search manually below.'
           : 'Instagram hid that reel\'s caption. Add the place name above and match again, or search manually.');
@@ -1589,39 +1603,87 @@ export default function App() {
     } finally { setMatchBusy(false); }
   }
 
-  async function confirmCandidate(c: MatchCandidate) {
-    if (!requireLogin() || matchBusy) return;
+  const matchKey = (c: MatchCandidate) => c.googlePlaceId ?? `${c.name}|${c.lat}|${c.lng}`;
+
+  // Pin one matched candidate with the reel attached; returns the place.
+  async function pinCandidate(c: MatchCandidate): Promise<Place> {
     const reelUrl = matchedReelUrl
       ?? (shareId ? `https://www.instagram.com/reel/${shareId}/`
         : pasteShareCode ? `https://www.instagram.com/share/${pasteShareCode}` : null);
+    const localId = -(100000 + Math.floor(Math.random() * 800000) + 1);
+    let place: Place;
+    if (auth?.backend) {
+      const row = await saveUserPin(auth.userId, c, reelUrl, manualMode ? 'manual' : 'shared_reel');
+      place = {
+        id: localId, name: row.name,
+        lat: row.lat, lng: row.lng, reel: row.reel_url,
+        area: normalizeCity(row.city), address: row.address, type: null,
+        cuisines: row.cuisines ?? [], creatorsChoice: false,
+        excluded: false, googlePlaceId: row.google_place_id, city: normalizeCity(row.city),
+      };
+    } else {
+      // DEV/local login: keep on-device only, no sync.
+      place = {
+        id: localId, name: c.name,
+        lat: c.lat, lng: c.lng, reel: reelUrl, area: normalizeCity(c.city),
+        address: c.address, type: null, cuisines: [],
+        creatorsChoice: false, excluded: false,
+        googlePlaceId: c.googlePlaceId, city: normalizeCity(c.city),
+      };
+    }
+    setUserPlaces((prev) => [...prev.filter((x) => x.googlePlaceId !== place.googlePlaceId || !place.googlePlaceId), place]);
+    if (place.city) setMyCity(place.city);
+    return place;
+  }
+
+  async function confirmCandidate(c: MatchCandidate) {
+    if (!requireLogin() || matchBusy) return;
     setMatchBusy(true); setMatchMsg('');
     try {
-      let place: Place;
-      if (auth?.backend) {
-        const row = await saveUserPin(auth.userId, c, reelUrl, manualMode ? 'manual' : 'shared_reel');
-        place = {
-          id: -(100000 + userPlaces.length + 1), name: row.name,
-          lat: row.lat, lng: row.lng, reel: row.reel_url,
-          area: normalizeCity(row.city), address: row.address, type: null,
-          cuisines: row.cuisines ?? [], creatorsChoice: false,
-          excluded: false, googlePlaceId: row.google_place_id, city: normalizeCity(row.city),
-        };
-      } else {
-        // DEV/local login: keep on-device only, no sync.
-        place = {
-          id: -(100000 + userPlaces.length + 1), name: c.name,
-          lat: c.lat, lng: c.lng, reel: reelUrl, area: normalizeCity(c.city),
-          address: c.address, type: null, cuisines: [],
-          creatorsChoice: false, excluded: false,
-          googlePlaceId: c.googlePlaceId, city: normalizeCity(c.city),
-        };
+      const place = await pinCandidate(c);
+      if (matchPlaces.length > 1) {
+        // Manual find for one round-up entry: stay with the list.
+        setCandidates([]); setManualQuery('');
+        setMatchMsg(`Pinned ${place.name} ✓`);
+        return;
       }
-      setUserPlaces((prev) => [...prev.filter((x) => x.googlePlaceId !== place.googlePlaceId || !place.googlePlaceId), place]);
-      if (place.city) setMyCity(place.city);
-      setPaste(''); setReelHint(''); setCandidates([]); setManualQuery(''); setManualMode(false);
+      setPaste(''); setReelHint(''); setCandidates([]); setMatchPlaces([]);
+      setPinnedMatchKeys([]); setManualQuery(''); setManualMode(false);
       setSub({ k: 'pinned', id: place.id });
     } catch (e: any) {
       setMatchMsg(e?.message ?? 'Could not pin that place. Try again.');
+    } finally { setMatchBusy(false); }
+  }
+
+  // Round-up: pin one listed place, stay on the list for the rest.
+  async function confirmMatchPlace(c: MatchCandidate) {
+    if (!requireLogin() || matchBusy || pinnedMatchKeys.includes(matchKey(c))) return;
+    setMatchBusy(true); setMatchMsg('');
+    try {
+      await pinCandidate(c);
+      setPinnedMatchKeys((prev) => [...prev, matchKey(c)]);
+    } catch (e: any) {
+      setMatchMsg(e?.message ?? 'Could not pin that place. Try again.');
+    } finally { setMatchBusy(false); }
+  }
+
+  async function pinAllMatchPlaces() {
+    if (!requireLogin() || matchBusy) return;
+    const todo = matchPlaces
+      .map((p) => p.candidate)
+      .filter((c): c is MatchCandidate => !!c && !pinnedMatchKeys.includes(matchKey(c)));
+    if (!todo.length) return;
+    setMatchBusy(true); setMatchMsg('');
+    let done = 0;
+    try {
+      for (const c of todo) {
+        await pinCandidate(c);
+        done += 1;
+        setPinnedMatchKeys((prev) => [...prev, matchKey(c)]);
+      }
+      setMatchMsg(`Pinned ${done} place${done === 1 ? '' : 's'} from this reel ✓`);
+    } catch (e: any) {
+      setMatchMsg(e?.message ?? `Pinned ${done} — the rest failed. Try again.`);
     } finally { setMatchBusy(false); }
   }
 
@@ -2764,7 +2826,8 @@ export default function App() {
     }
 
     if (s.k === 'share') {
-      const candidateCard = (c: MatchCandidate, i: number) => {
+      const candidateCard = (c: MatchCandidate, i: number, multi = false) => {
+        const alreadyPinned = multi && pinnedMatchKeys.includes(matchKey(c));
         const kmRaw = coords && Number.isFinite(c.lat) && Number.isFinite(c.lng) ? distKm(coords.lat, coords.lng, c.lat, c.lng) : null;
         const km = kmRaw !== null && Number.isFinite(kmRaw) ? kmRaw : null;
         const conf = Number.isFinite(c.confidence) ? Math.round(Math.min(1, Math.max(0, c.confidence)) * 100) : 0;
@@ -2782,12 +2845,12 @@ export default function App() {
                 {km !== null && km <= 100 ? ` · ${fmtDist(km)} away` : ''}
               </Text>
               <Pressable
-                style={[styles.candPin, matchBusy && styles.btnOff]}
-                disabled={matchBusy}
-                onPress={() => confirmCandidate(c)}
+                style={[styles.candPin, (matchBusy || alreadyPinned) && styles.btnOff]}
+                disabled={matchBusy || alreadyPinned}
+                onPress={() => (multi ? confirmMatchPlace(c) : confirmCandidate(c))}
                 accessibilityRole="button"
                 accessibilityLabel={`Pin ${c.name}`}>
-                <Text style={styles.candPinText}>Pin this place</Text>
+                <Text style={styles.candPinText}>{alreadyPinned ? 'Pinned ✓' : 'Pin this place'}</Text>
               </Pressable>
             </View>
           </View>
@@ -2805,12 +2868,12 @@ export default function App() {
                 placeholder="instagram.com/reel/... or /share/..."
                 placeholderTextColor={C.textDim}
                 value={paste}
-                onChangeText={(t) => { setPaste(t); setCandidates([]); setMatchMsg(''); setMatchedReelUrl(null); }}
+                onChangeText={(t) => { setPaste(t); setCandidates([]); setMatchPlaces([]); setPinnedMatchKeys([]); setMatchMsg(''); setMatchedReelUrl(null); }}
                 autoCapitalize="none"
                 autoCorrect={false}
               />
               {!!paste && (
-                <Pressable hitSlop={8} onPress={() => { setPaste(''); setCandidates([]); setMatchMsg(''); setMatchedReelUrl(null); }}>
+                <Pressable hitSlop={8} onPress={() => { setPaste(''); setCandidates([]); setMatchPlaces([]); setPinnedMatchKeys([]); setMatchMsg(''); setMatchedReelUrl(null); }}>
                   <Text style={styles.pasteClear}>Clear</Text>
                 </Pressable>
               )}
@@ -2848,13 +2911,47 @@ export default function App() {
               </>
             )}
             {!!matchMsg && <Text style={styles.hint}>{matchMsg}</Text>}
+            {matchPlaces.length > 1 && (
+              <>
+                <Text style={styles.matchLabel}>
+                  Found {matchPlaces.filter((p) => p.candidate).length} places in this reel
+                </Text>
+                <Pressable
+                  style={[styles.btnRedWide, matchBusy && styles.btnOff]}
+                  disabled={matchBusy}
+                  onPress={pinAllMatchPlaces}
+                  accessibilityRole="button"
+                  accessibilityLabel="Pin all places from this reel">
+                  <Text style={[styles.btnRedText, matchBusy && styles.btnOffText]}>
+                    {matchBusy ? 'Pinning…' : 'Pin all'}
+                  </Text>
+                </Pressable>
+                {matchPlaces.map((p, i) => p.candidate
+                  ? candidateCard(p.candidate, i, true)
+                  : (
+                    <View key={`unmatched-${p.query}-${i}`} style={styles.candCard}>
+                      <View style={styles.flex}>
+                        <Text style={styles.candName}>{p.query}</Text>
+                        <Text style={styles.candMeta}>Not found automatically.</Text>
+                        <Pressable
+                          style={styles.candPin}
+                          onPress={() => { setManualQuery(p.query); setManualMode(true); }}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Search manually for ${p.query}`}>
+                          <Text style={styles.candPinText}>Search manually</Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  ))}
+              </>
+            )}
             {candidates.length > 0 && (
               <>
                 <Text style={styles.matchLabel}>Is it one of these?</Text>
-                {candidates.map(candidateCard)}
+                {candidates.map((c, i) => candidateCard(c, i))}
               </>
             )}
-            {!!(shareId || pasteShareCode) && !shareMatch && (manualMode || candidates.length > 0) && (
+            {!!(shareId || pasteShareCode) && !shareMatch && (manualMode || candidates.length > 0 || matchPlaces.length > 0) && (
               <>
                 <Text style={styles.matchLabel}>None of these? Search manually</Text>
                 <View style={styles.pasteCard}>

@@ -1,9 +1,13 @@
 // CravePing reel -> place matching (Supabase Edge Function).
 //
 // POST { reelUrl, hint?, city?, lat?, lng? }
-//   -> { reelId, reelUrl, metadataFound, sourceText, queries,
+//   -> { reelId, reelUrl, metadataFound, sourceText, queries, city,
+//        places: [{ query, candidate|null }],   // round-up reels
 //        candidates: [{ name, address, lat, lng, googlePlaceId,
 //                       types, city, country, confidence, why }] }
+// Round-up reels ("8 places in Rome…") return every listed place in
+// places[]; candidates[] stays as the flattened best-per-place list so
+// older app builds keep working.
 // POST { action: "search", query, city?, lat?, lng? }   (manual fallback)
 //   -> { candidates: [...] }
 //
@@ -171,6 +175,130 @@ export function plainCaptionQueries(caption: string): string[] {
   return out.slice(0, 4);
 }
 
+// ── City detection + round-up list extraction (pure, unit-tested) ────
+// Mirror of lib/classify.ts normalizeCity (server copy; keep in sync).
+const CITY_EXONYMS: Record<string, string> = {
+  roma: "Rome", milano: "Milan", firenze: "Florence", venezia: "Venice",
+  napoli: "Naples", torino: "Turin", genova: "Genoa", wien: "Vienna",
+  praha: "Prague", warszawa: "Warsaw", lisboa: "Lisbon", sevilla: "Seville",
+  "münchen": "Munich", munchen: "Munich", "köln": "Cologne", koln: "Cologne",
+  athina: "Athens", moskva: "Moscow", calcutta: "Kolkata", bombay: "Mumbai",
+  madras: "Chennai", bangalore: "Bengaluru",
+};
+const CITY_WRAPPERS = [
+  /^città metropolitana di\s+/i, /^citta metropolitana di\s+/i,
+  /^metropolitan city of\s+/i, /^province of\s+/i, /^provincia di\s+/i,
+  /^provincia de\s+/i, /^county of\s+/i, /^district of\s+/i,
+  /^municipality of\s+/i, /^comune di\s+/i, /^ville de\s+/i,
+  /^stadt\s+/i, /^greater\s+/i,
+];
+export function normalizeCity(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  let city = raw.trim();
+  for (const re of CITY_WRAPPERS) city = city.replace(re, "");
+  city = city.replace(/\s+(capitale|county|district|province|metropolitan area)$/i, "").trim();
+  if (!city) return null;
+  return CITY_EXONYMS[city.toLowerCase()] ?? city;
+}
+
+// Cities people commonly post food round-ups from. Detection also uses
+// caption patterns, so an unlisted city still works.
+const KNOWN_CITIES = [
+  "Rome", "Roma", "Milan", "Milano", "Florence", "Firenze", "Venice",
+  "Naples", "Turin", "Bologna", "Kolkata", "Calcutta", "Mumbai", "Delhi",
+  "New Delhi", "Bengaluru", "Bangalore", "Chennai", "Hyderabad", "Pune",
+  "Jaipur", "Goa", "London", "Paris", "New York", "Los Angeles",
+  "San Francisco", "Toronto", "Stockholm", "Barcelona", "Madrid",
+  "Lisbon", "Amsterdam", "Berlin", "Munich", "Vienna", "Prague",
+  "Budapest", "Athens", "Istanbul", "Dubai", "Singapore", "Bangkok",
+  "Tokyo", "Osaka", "Kyoto", "Seoul", "Hong Kong", "Sydney", "Melbourne",
+  "Chicago", "Boston", "Seattle", "Austin", "Miami", "Las Vegas",
+  "Copenhagen", "Oslo", "Helsinki", "Dublin", "Edinburgh", "Manchester",
+  "Birmingham", "Newport", "Cardiff", "Bristol", "Leeds", "Glasgow",
+];
+
+export function detectCity(caption: string): string | null {
+  const text = (caption ?? "").replace(/[#@](\S+)/g, "$1");
+  if (!text.trim()) return null;
+  // Explicit patterns first: "things to do in Rome", "places in Rome",
+  // "Rome itinerary", "best food in Rome", "eat in Rome"…
+  const cap = String.raw`([A-Z][a-zà-ÿ]+(?:\s+[A-Z][a-zà-ÿ]+){0,2})`;
+  const patterns = [
+    new RegExp(String.raw`\b(?:things to do|places to eat|where to eat|best (?:food|places|restaurants|cafes)|eat(?:ing)?|food|guide|itinerary|trip|travel|visit(?:ing)?|in|at|to)\s+(?:in\s+|to\s+|at\s+)?${cap}\b`),
+    new RegExp(String.raw`\b${cap}\s+(?:itinerary|guide|food guide|eats|food|trip|travel guide)\b`),
+    new RegExp(String.raw`(?:📍|location\s*:)\s*${cap}\b`),
+  ];
+  for (const re of patterns) {
+    const m = text.match(re);
+    const found = m?.[1] ? normalizeCity(m[1].replace(/\s+(Italy|India|France|Spain|Japan|UK|USA)$/i, "")) : null;
+    if (found && KNOWN_CITIES.some((c) => normalizeCity(c) === found)) return found;
+  }
+  // Known-city scan, earliest mention wins (intro usually names it).
+  let best: { city: string; at: number } | null = null;
+  for (const c of KNOWN_CITIES) {
+    const m = text.match(new RegExp(`\\b${c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i"));
+    if (m?.index != null && (!best || m.index < best.at)) {
+      best = { city: normalizeCity(c) ?? c, at: m.index };
+    }
+  }
+  if (best) return best.city;
+  // Pattern hit for an unlisted city, if it looks like a place name.
+  for (const re of patterns) {
+    const m = text.match(re);
+    const found = m?.[1] ? normalizeCity(m[1]) : null;
+    if (found && found.split(/\s+/).length <= 3 &&
+      !/^(the|this|that|these|those|your|my|our)$/i.test(found)) return found;
+  }
+  return null;
+}
+
+const LIST_JUNK = /^(save|follow|comment|share|tag|link|check|watch|read|swipe|part|day|tip|note|ps|bonus|total|price|budget|under|only|just|more|full|details?|address|location|opening|hours?)\b/i;
+
+function cleanListName(raw: string): string | null {
+  let s = raw
+    .replace(/https?:\/\/\S+/g, " ")
+    .replace(/[#@]\S+/g, " ")
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, " ")
+    .trim();
+  // "Name – description", "Name: desc", "Name (area)", "Name | desc",
+  // "Name - desc", "Name, desc" -> keep the name part.
+  s = s.split(/\s+[–—|]\s+|\s+-\s+|:\s+|\s+\(|\s*,\s+/)[0].trim();
+  s = s.replace(/^(?:the\s+)?(?:best\s+)?/i, "").replace(/[.!?]+$/, "").trim();
+  s = s.replace(/\s+/g, " ");
+  if (s.length < 3 || s.length > 60) return null;
+  if (!/[A-Za-zÀ-ÿ]/.test(s)) return null;
+  if (LIST_JUNK.test(s)) return null;
+  if (s.split(/\s+/).length > 7) return null;
+  if (/^\d+$/.test(s)) return null;
+  return s;
+}
+
+// Extract every place from a round-up caption list: numbered, bulleted,
+// 📍-prefixed or emoji-prefixed lines. Returns [] for single-place
+// captions (fewer than 2 list items), capped at 12.
+export function extractListPlaces(caption: string): string[] {
+  const text = (caption ?? "").trim();
+  if (!text) return [];
+  let lines = text.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  // One-paragraph captions: split before inline "1." / "2)" markers.
+  if (lines.length <= 2 && /\b1[.)]\s/.test(text) && /\b2[.)]\s/.test(text)) {
+    lines = text.split(/(?=\b\d{1,2}[.)]\s)/).map((l) => l.trim()).filter(Boolean);
+  }
+  const out: string[] = [];
+  const push = (raw: string | null) => {
+    const name = raw ? cleanListName(raw) : null;
+    if (name && !out.some((x) => x.toLowerCase() === name.toLowerCase())) out.push(name);
+  };
+  for (const line of lines) {
+    let m: RegExpMatchArray | null;
+    if ((m = line.match(/^\s*(?:\d{1,2}\s*[.)]|[-•·*▪️▫️])\s*(.+)$/u))) push(m[1]);
+    else if ((m = line.match(/^\s*📍\s*(.+)$/u))) push(m[1]);
+    else if ((m = line.match(/^\s*[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]+\s*([A-ZÀ-Þ].+)$/u)) &&
+      /\s[–—-]\s|:\s/.test(m[1])) push(m[1]);
+  }
+  return out.length >= 2 ? out.slice(0, 12) : [];
+}
+
 // Candidate place-name queries from caption text, best first (pure).
 export function queriesFromCaption(caption: string, hint?: string | null, city?: string | null): string[] {
   const out: string[] = [];
@@ -281,8 +409,8 @@ function cityCountry(components: { longText?: string; types?: string[] }[] | und
   const pick = (kind: string) =>
     components?.find((c) => c.types?.includes(kind))?.longText ?? null;
   return {
-    city: pick("locality") ?? pick("postal_town") ??
-      pick("administrative_area_level_2") ?? pick("administrative_area_level_1"),
+    city: normalizeCity(pick("locality") ?? pick("postal_town") ??
+      pick("administrative_area_level_2") ?? pick("administrative_area_level_1")),
     country: pick("country"),
   };
 }
@@ -372,6 +500,51 @@ async function candidatesForQueries(
     .slice(0, 5);
 }
 
+// Bias point for a caption city that isn't where the user is: geocode
+// the city itself via Places, so "X Rome" searches around Rome, not
+// around the user's Kolkata location.
+async function cityBias(
+  city: string,
+  fallback: { latitude: number; longitude: number },
+): Promise<{ latitude: number; longitude: number }> {
+  const hits = await placesSearch(city, fallback);
+  const hit = hits.find((h) =>
+    normalizeCity(h.city) === city || h.name.toLowerCase() === city.toLowerCase()
+  ) ?? hits[0];
+  return hit ? { latitude: hit.lat, longitude: hit.lng } : fallback;
+}
+
+// Round-up: one Places search per listed name, best candidate each.
+// Unmatched names return candidate:null so the app can show them for
+// manual search instead of silently dropping them.
+async function matchListPlaces(
+  names: string[],
+  city: string,
+  caption: string,
+  bias: { latitude: number; longitude: number },
+): Promise<{ query: string; candidate: Candidate | null }[]> {
+  return Promise.all(names.map(async (name) => {
+    const query = name.toLowerCase().includes(city.toLowerCase())
+      ? name : `${name} ${city}`;
+    const results = await placesSearch(query, bias);
+    let best: Candidate | null = null;
+    results.forEach((c, i) => {
+      const { confidence, why } = scoreCandidate(c, query, 0, caption);
+      const adjusted = Math.round(Math.max(0.05, confidence - i * 0.03) * 100) / 100;
+      if (!best || adjusted > best.confidence) best = { ...c, confidence: adjusted, why };
+    });
+    // Junk guard: a candidate sharing no name token with the query and
+    // scoring low is not a match — report the name as unmatched.
+    if (best) {
+      const b: Candidate = best;
+      const tokens = name.toLowerCase().split(/[^a-z0-9à-ÿ]+/).filter((t) => t.length > 2);
+      const nameHit = tokens.some((t) => b.name.toLowerCase().includes(t));
+      if (!nameHit && b.confidence < 0.6) best = null;
+    }
+    return { query: name, candidate: best };
+  }));
+}
+
 // ── Handler ──────────────────────────────────────────────────────────
 
 async function handle(req: Request): Promise<Response> {
@@ -384,19 +557,21 @@ async function handle(req: Request): Promise<Response> {
   const body = await req.json().catch(() => null);
   if (!body || typeof body !== "object") return json({ error: "JSON body required" }, 400);
 
-  const bias = typeof body.lat === "number" && typeof body.lng === "number"
+  const userBias = typeof body.lat === "number" && typeof body.lng === "number"
     ? { latitude: body.lat, longitude: body.lng }
     : KOLKATA;
-  const city = typeof body.city === "string" && body.city.trim() ? body.city.trim() : "Kolkata";
+  const bodyCity = normalizeCity(
+    typeof body.city === "string" && body.city.trim() ? body.city.trim() : "Kolkata",
+  ) ?? "Kolkata";
 
   // Manual fallback search (user typed the place name themselves).
   if (body.action === "search") {
     const query = typeof body.query === "string" ? body.query.trim() : "";
     if (query.length < 2) return json({ error: "Type a place name to search." }, 400);
     const candidates = await candidatesForQueries(
-      [query.toLowerCase().includes(city.toLowerCase()) ? query : `${query} ${city}`],
+      [query.toLowerCase().includes(bodyCity.toLowerCase()) ? query : `${query} ${bodyCity}`],
       query,
-      bias,
+      userBias,
     );
     return json({ candidates });
   }
@@ -412,6 +587,27 @@ async function handle(req: Request): Promise<Response> {
   const hint = typeof body.hint === "string" ? body.hint.trim() : "";
 
   const caption = await fetchCaption(reelUrl);
+  // The caption's city wins over the user's location: a Rome round-up
+  // shared from Kolkata must search Rome, never append "Kolkata".
+  const city = detectCity(caption) ?? bodyCity;
+  const bias = city === bodyCity ? userBias : await cityBias(city, userBias);
+
+  // Round-up reel: match every listed place.
+  const listNames = hint ? [] : extractListPlaces(caption);
+  if (listNames.length >= 2) {
+    const places = await matchListPlaces(listNames, city, caption, bias);
+    return json({
+      reelId,
+      reelUrl,
+      metadataFound: caption.length > 0,
+      sourceText: caption.slice(0, 2000),
+      city,
+      queries: listNames.map((n) => `${n} ${city}`),
+      places,
+      candidates: places.map((p) => p.candidate).filter(Boolean),
+    });
+  }
+
   const queries = queriesFromCaption(caption, hint || null, city);
   const candidates = queries.length
     ? await candidatesForQueries(queries, caption, bias)
@@ -421,8 +617,10 @@ async function handle(req: Request): Promise<Response> {
     reelId,
     reelUrl,
     metadataFound: caption.length > 0,
-    sourceText: caption.slice(0, 500),
+    sourceText: caption.slice(0, 2000),
+    city,
     queries,
+    places: [],
     candidates,
   });
 }

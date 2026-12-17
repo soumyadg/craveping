@@ -299,12 +299,17 @@ export type MatchCandidate = {
   why: string;
 };
 
+export type ReelMatchPlace = { query: string; candidate: MatchCandidate | null };
+
 export type ReelMatchResult = {
   reelId: string;
   reelUrl: string;
   metadataFound: boolean;
   sourceText: string;
   queries: string[];
+  city: string | null;
+  // Round-up reels: every listed place, candidate null when unmatched.
+  places: ReelMatchPlace[];
   candidates: MatchCandidate[];
 };
 
@@ -362,6 +367,15 @@ export async function matchReel(input: {
     metadataFound: Boolean(data?.metadataFound),
     sourceText: typeof data?.sourceText === 'string' ? data.sourceText : '',
     queries: Array.isArray(data?.queries) ? data.queries : [],
+    city: typeof data?.city === 'string' ? normalizeCity(data.city) : null,
+    places: Array.isArray(data?.places)
+      ? data.places
+        .filter((p: any) => p && typeof p.query === 'string' && p.query.trim())
+        .map((p: any) => ({
+          query: p.query,
+          candidate: normalizeCandidates(p.candidate ? [p.candidate] : [])[0] ?? null,
+        }))
+      : [],
     candidates: normalizeCandidates(data?.candidates),
   };
 }
@@ -412,14 +426,19 @@ export async function saveUserPin(
     .select('id, place_id, google_place_id, name, address, lat, lng, reel_url, source, city, country, cuisines')
     .single();
   if (!error && data) return data as UserPinRow;
-  // Same reel already pinned (unique user+reel): return that row.
-  if (error?.code === '23505' && row.reel_url) {
-    const { data: existing } = await supabase
+  // Same place from the same reel already pinned: return that row.
+  // (Round-up reels pin many places from one reel_url, so uniqueness
+  // is per place+reel — see 20261218000000_multi_place_reel_pins.sql.)
+  if (error?.code === '23505') {
+    let q = supabase
       .from('pins')
       .select('id, place_id, google_place_id, name, address, lat, lng, reel_url, source, city, country, cuisines')
-      .eq('user_id', userId)
-      .eq('reel_url', row.reel_url)
-      .single();
+      .eq('user_id', userId);
+    q = row.google_place_id
+      ? q.eq('google_place_id', row.google_place_id)
+      : q.eq('name', row.name);
+    if (row.reel_url) q = q.eq('reel_url', row.reel_url);
+    const { data: existing } = await q.limit(1).maybeSingle();
     if (existing) return existing as UserPinRow;
   }
   throw error ?? new Error('Could not save pin');
