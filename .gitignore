@@ -60,3 +60,6 @@ build/
 coverage/
 
 *.bak*
+
+# compiled test output
+.test-build/

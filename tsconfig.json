@@ -4,7 +4,9 @@
     },
     "exclude": [
         "node_modules",
-        "supabase"
+        "supabase",
+        "__tests__",
+        ".test-build"
     ],
     "extends": "expo/tsconfig.base"
 }

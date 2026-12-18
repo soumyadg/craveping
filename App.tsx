@@ -33,6 +33,8 @@ import {
 } from './lib/backend';
 import type { MatchCandidate, ReelMatchPlace } from './lib/backend';
 import { dedupePlaces, normalizeCity, NON_FOOD_POKE } from './lib/classify';
+import { displayKm, distKm, nearMePlaces, sanitizeTrafficSegments, trafficSegmentPoints } from './lib/geo';
+import type { TrafficSegment } from './lib/geo';
 
 type Place = {
   id: number; name: string; lat: number; lng: number; reel: string | null;
@@ -256,7 +258,7 @@ type RouteResult = {
   coordinates: { latitude: number; longitude: number }[];
   // Traffic ONLY on the route line (Google speedReadingIntervals via
   // route-proxy). Absent on old backend -> plain blue route.
-  trafficSegments?: { start: number; end: number; speed: 'NORMAL' | 'SLOW' | 'TRAFFIC_JAM' }[];
+  trafficSegments?: TrafficSegment[];
   detours: { id: number; extraMinutes: number }[];
 };
 
@@ -408,13 +410,6 @@ TaskManager.defineTask(GEOFENCE_TASK, async ({ data, error }: any) => {
 
 const norm = (s: string) =>
   s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-const distKm = (aLat: number, aLng: number, bLat: number, bLng: number) => {
-  const x = ((bLat - aLat) * Math.PI) / 180;
-  const y = ((bLng - aLng) * Math.PI) / 180;
-  const h = Math.sin(x / 2) ** 2 +
-    Math.cos((aLat * Math.PI) / 180) * Math.cos((bLat * Math.PI) / 180) * Math.sin(y / 2) ** 2;
-  return 12742 * Math.asin(Math.sqrt(h));
-};
 // Navigation camera centre, shifted ahead of the car along its heading
 // so the arrow sits in the lower third and most of the screen shows
 // the road ahead (Google Maps style). 200m at zoom 17 (~1.1m/px at
@@ -1259,11 +1254,7 @@ export default function App() {
 
   // Simulator/far-away GPS (e.g. 12,569 km) must not show as distance:
   // only show km when the user is plausibly near that place's city.
-  const kmTo = (p: Place) => {
-    if (!coords) return null;
-    const km = distKm(coords.lat, coords.lng, p.lat, p.lng);
-    return km <= 100 ? km : null;
-  };
+  const kmTo = (p: Place) => displayKm(coords, p);
 
   useEffect(() => {
     if (!openNowOnly) return;
@@ -2148,12 +2139,7 @@ export default function App() {
         return;
       }
       const result = data as RouteResult;
-      result.trafficSegments = Array.isArray(data.trafficSegments)
-        ? data.trafficSegments.filter((seg: any) =>
-          Number.isFinite(seg?.start) && Number.isFinite(seg?.end)
-          && seg.end > seg.start
-          && ['NORMAL', 'SLOW', 'TRAFFIC_JAM'].includes(seg.speed))
-        : undefined;
+      result.trafficSegments = sanitizeTrafficSegments(data.trafficSegments);
       setRoute({ ...result, origin });
       setSheetOpen(false);
       setSelectedId(null);
@@ -2436,10 +2422,7 @@ export default function App() {
             <Polyline coordinates={route.coordinates} strokeColor={C.blue} strokeWidth={6} zIndex={2} />
           )}
           {route?.trafficSegments?.map((seg, i) => {
-            const pts = route.coordinates.slice(
-              Math.max(0, seg.start),
-              Math.min(route.coordinates.length, seg.end + 1),
-            );
+            const pts = trafficSegmentPoints(route.coordinates, seg);
             if (pts.length < 2) return null;
             const color = seg.speed === 'TRAFFIC_JAM' ? '#d93025'
               : seg.speed === 'SLOW' ? '#f9ab00' : '#34a853';
@@ -3084,11 +3067,7 @@ export default function App() {
       const NEAR_RADIUS_KM = 50;
       const pool = source === 'mine' ? pinnedPlaces : PLACES;
       const nearList = coords
-        ? pool
-          .map((p) => ({ p, km: distKm(coords.lat, coords.lng, p.lat, p.lng) }))
-          .filter((x) => x.km <= NEAR_RADIUS_KM)
-          .sort((a, b) => a.km - b.km)
-          .map((x) => x.p)
+        ? nearMePlaces(pool, coords, NEAR_RADIUS_KM).map((x) => x.p)
         : pool.filter((p) => cityOf(p) === 'Kolkata');
       return (
         <ScrollView contentContainerStyle={styles.scrollPad} showsVerticalScrollIndicator={false}>

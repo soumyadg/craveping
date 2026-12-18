@@ -38,17 +38,18 @@ export function classifyFood(input: {
   googleTypes?: string[] | null;
   description?: string | null;
 }): FoodType[] {
-  const hay = [input.name, input.type, input.description,
-    ...(input.googleTypes ?? [])].filter(Boolean).join(' ').toLowerCase();
+  const hay = [input?.name, input?.type, input?.description,
+    ...(input?.googleTypes ?? [])].filter(Boolean).join(' ').toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const found: FoodType[] = [];
   for (const [foodType, re] of RULES) {
     if (re.test(hay) && !found.includes(foodType)) found.push(foodType);
     if (found.length === 2) break;
   }
   // Google place types that map directly.
-  if (found.length === 0 && input.googleTypes?.includes('bakery')) found.push('Bakery/Desserts');
-  if (found.length === 0 && input.googleTypes?.includes('bar')) found.push('Bars/Cocktails');
-  if (found.length === 0 && input.googleTypes?.includes('cafe')) found.push('Cafe/Coffee');
+  if (found.length === 0 && input?.googleTypes?.includes('bakery')) found.push('Bakery/Desserts');
+  if (found.length === 0 && input?.googleTypes?.includes('bar')) found.push('Bars/Cocktails');
+  if (found.length === 0 && input?.googleTypes?.includes('cafe')) found.push('Cafe/Coffee');
   // Everything edible lands somewhere; Continental is the catch-all.
   if (found.length === 0) found.push('Continental');
   return found;
@@ -150,7 +151,7 @@ export function foodOnlyVerdict(input: {
   types?: string[] | null;
   caption?: string | null;
 }): FoodVerdict {
-  const types = input.types ?? [];
+  const types = Array.isArray(input?.types) ? input.types : [];
   // Any food type wins (a bakery inside a mall is still food).
   if (types.some((t) => FOOD_GOOGLE_TYPES.has(t) || /_restaurant$/.test(t))) {
     return { food: true, reason: null };
@@ -158,12 +159,12 @@ export function foodOnlyVerdict(input: {
   if (types.some((t) => NON_FOOD_GOOGLE_TYPES.has(t))) {
     return { food: false, reason: NON_FOOD_POKE };
   }
-  const name = input.name ?? '';
+  const name = typeof input?.name === 'string' ? input.name : '';
   if (NON_FOOD_NAME.test(name) && !FOOD_NAME.test(name)) {
     return { food: false, reason: NON_FOOD_POKE };
   }
   // Caption strongly about shopping + no food signal on the place.
-  if (input.caption && NON_FOOD_NAME.test(input.caption)
+  if (typeof input?.caption === 'string' && NON_FOOD_NAME.test(input.caption)
     && !FOOD_NAME.test(name) && !types.length) {
     return { food: false, reason: NON_FOOD_POKE };
   }
@@ -179,7 +180,7 @@ export function placeDedupeKey(p: {
   name: string; lat: number; lng: number; googlePlaceId?: string | null;
 }): string {
   if (p.googlePlaceId) return `g:${p.googlePlaceId}`;
-  const n = p.name.toLowerCase().normalize('NFD')
+  const n = (p.name ?? '').toLowerCase().normalize('NFD')
     .replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
   return `n:${n}|${p.lat.toFixed(4)}|${p.lng.toFixed(4)}`;
 }
@@ -187,7 +188,9 @@ export function dedupePlaces<T extends {
   name: string; lat: number; lng: number; googlePlaceId?: string | null;
 }>(list: T[]): T[] {
   const seen = new Set<string>(); const out: T[] = [];
-  for (const p of list) {
+  for (const p of list ?? []) {
+    if (!p || typeof p.name !== 'string'
+      || !Number.isFinite(p.lat) || !Number.isFinite(p.lng)) continue;
     // Check both keys: same place may arrive once with a Google id
     // and once without (curated copy vs user-pinned copy).
     const keys = [placeDedupeKey(p),
