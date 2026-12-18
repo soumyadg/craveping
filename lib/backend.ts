@@ -34,7 +34,7 @@ export const supabase: SupabaseClient | null = supabaseConfigured
   : null;
 
 export type BackendUser = {
-  provider: 'apple' | 'google';
+  provider: 'apple' | 'google' | 'email';
   userId: string;
   name: string | null;
   email: string | null;
@@ -43,7 +43,8 @@ export type BackendUser = {
 export function backendUserFromSession(session: Session | null): BackendUser | null {
   const user: User | undefined = session?.user;
   if (!user) return null;
-  const provider = user.app_metadata?.provider === 'apple' ? 'apple' : 'google';
+  const provider = user.app_metadata?.provider === 'apple' ? 'apple'
+    : user.app_metadata?.provider === 'email' ? 'email' : 'google';
   const meta = user.user_metadata ?? {};
   return {
     provider,
@@ -83,6 +84,23 @@ export async function signInWithProviderToken(
     user.name = displayName;
   }
   return user;
+}
+
+// Email + password sign-in. Exists so App Review / Beta Review can
+// use a demo account (Guideline 2.1(a)); also a normal login option.
+// The demo user is created in Supabase Dashboard -> Authentication ->
+// Users; email provider must be enabled there.
+export async function signInWithEmail(
+  email: string,
+  password: string,
+): Promise<BackendUser | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: email.trim().toLowerCase(),
+    password,
+  });
+  if (error) throw error;
+  return backendUserFromSession(data.session);
 }
 
 export async function backendSignOut(): Promise<void> {

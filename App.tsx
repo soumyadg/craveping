@@ -27,7 +27,7 @@ import type { PlaceHours } from './lib/hours';
 import {
   backendSignOut, backendUserFromSession, deleteBackendAccount, mergePinsOnSignIn,
   fetchUserPins, matchReel, saveUserPin, searchPlaceCandidates,
-  signInWithProviderToken, supabase, supabaseConfigured, syncPinChange,
+  signInWithEmail, signInWithProviderToken, supabase, supabaseConfigured, syncPinChange,
 } from './lib/backend';
 import type { MatchCandidate, ReelMatchPlace } from './lib/backend';
 import { normalizeCity } from './lib/classify';
@@ -45,7 +45,7 @@ type Place = {
 // login stays local/on-device. 'dev' is a clearly-labelled local
 // testing bypass, never real verification.
 type Auth = {
-  provider: 'apple' | 'google' | 'dev';
+  provider: 'apple' | 'google' | 'email' | 'dev';
   userId: string; name: string | null; email: string | null;
   backend?: boolean; // true when userId is a verified Supabase user
 } | null;
@@ -1081,6 +1081,8 @@ export default function App() {
   const [manualMode, setManualMode] = useState(false);
   const [manualQuery, setManualQuery] = useState('');
   const [pinMsg, setPinMsg] = useState('');
+  const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
   type StopInput = string | { name: string; lat: number; lng: number };
   const [stops, setStops] = useState<StopInput[]>(['']);
   const [detour, setDetour] = useState<5 | 10 | 15 | 20>(5);
@@ -1539,6 +1541,26 @@ export default function App() {
     } catch (e: any) {
       const detail = e?.message ?? e?.code ?? 'unknown error';
       setPinMsg(`Google sign-in failed: ${detail}`);
+    }
+  }
+
+  async function signInEmail() {
+    if (!emailInput.trim() || !passwordInput) {
+      setPinMsg('Enter your email and password.');
+      return;
+    }
+    try {
+      setPinMsg('Signing in…');
+      const backendUser = await signInWithEmail(emailInput, passwordInput);
+      if (backendUser) {
+        setAuth({ ...backendUser, backend: true });
+        setPasswordInput('');
+        setPinMsg('');
+      } else {
+        setPinMsg('Email sign-in is not available right now. Try again in a bit.');
+      }
+    } catch (e: any) {
+      setPinMsg(`Email sign-in failed: ${e?.message ?? 'check your email and password'}`);
     }
   }
 
@@ -2755,6 +2777,33 @@ export default function App() {
             <Pressable style={styles.googleBtn} onPress={signInGoogle}>
               <Text style={styles.googleBtnText}>G  Continue with Google</Text>
             </Pressable>
+            <Text style={styles.orText}>or with email</Text>
+            <TextInput
+              style={styles.authInput}
+              value={emailInput}
+              onChangeText={setEmailInput}
+              placeholder="Email"
+              placeholderTextColor={C.textDim}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              textContentType="emailAddress"
+            />
+            <TextInput
+              style={styles.authInput}
+              value={passwordInput}
+              onChangeText={setPasswordInput}
+              placeholder="Password"
+              placeholderTextColor={C.textDim}
+              autoCapitalize="none"
+              autoCorrect={false}
+              secureTextEntry
+              textContentType="password"
+              onSubmitEditing={signInEmail}
+            />
+            <Pressable style={styles.emailBtn} onPress={signInEmail}>
+              <Text style={styles.emailBtnText}>Continue with email</Text>
+            </Pressable>
           </View>
           {!!pinMsg && <Text style={styles.msg}>{pinMsg}</Text>}
           {/* Dev builds only: __DEV__ is false in production, so this
@@ -3841,6 +3890,17 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   welcomeTitle: { color: C.text, fontSize: 36, fontWeight: '700', letterSpacing: -1.2, lineHeight: 42, marginTop: 28 },
   welcomeSub: { color: C.textSub, fontSize: 16, lineHeight: 23, marginTop: 14 },
   authStack: { marginTop: 32, gap: 12 },
+  orText: { color: C.textDim, fontSize: 13, textAlign: 'center', marginTop: 4 },
+  authInput: {
+    backgroundColor: C.surface, borderRadius: 14, paddingHorizontal: 16, paddingVertical: 15,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: C.lineStrong,
+    color: C.text, fontSize: 16,
+  },
+  emailBtn: {
+    backgroundColor: C.raised, borderRadius: 14, paddingVertical: 16, alignItems: 'center',
+    borderWidth: StyleSheet.hairlineWidth, borderColor: C.lineStrong,
+  },
+  emailBtnText: { color: C.text, fontSize: 16, fontWeight: '700' },
   appleBtn: { height: 52, alignSelf: 'stretch' },
   msg: { color: C.textSub, fontSize: 13, lineHeight: 18, marginTop: 12 },
   devWrap: { alignItems: 'center', paddingVertical: 14 },
