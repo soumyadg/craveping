@@ -288,6 +288,25 @@ export type UserPinRow = {
 // Places the user added themselves (shared reel / manual), as opposed
 // to curated pins. These carry their own city + food types, so a
 // single added place in a new city creates that city's tab.
+// Delete one saved-reel pin (place_id null row). Matches by Google
+// place id when present, else exact name+coords; reel_url narrows it
+// when the same place was pinned from more than one reel.
+export async function removeUserPin(
+  userId: string,
+  place: { name: string; lat: number; lng: number; reel: string | null; googlePlaceId: string | null },
+): Promise<void> {
+  if (!supabase) return;
+  let q = supabase.from('pins').delete()
+    .eq('user_id', userId)
+    .is('place_id', null);
+  q = place.googlePlaceId
+    ? q.eq('google_place_id', place.googlePlaceId)
+    : q.eq('name', place.name).eq('lat', place.lat).eq('lng', place.lng);
+  if (place.reel) q = q.eq('reel_url', place.reel);
+  const { error } = await q;
+  if (error) throw error;
+}
+
 export async function fetchUserPins(userId: string): Promise<UserPinRow[]> {
   if (!supabase) return [];
   const { data, error } = await supabase

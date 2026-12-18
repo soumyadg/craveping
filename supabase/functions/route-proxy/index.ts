@@ -13,6 +13,10 @@
 //     destination: { name, lat, lng },
 //     durationMinutes, distanceKm,
 //     coordinates: [{ latitude, longitude }, ...],  // decoded polyline
+//     trafficSegments: [{ start, end, speed }],     // route-line traffic
+//       start/end are polyline point indexes (end exclusive, shared
+//       with next segment), speed NORMAL|SLOW|TRAFFIC_JAM. The app
+//       colours only the route line; whole-map traffic layer is off.
 //     detours: [{ id, extraMinutes }, ...]          // sorted, <= max
 //   }
 //
@@ -212,11 +216,39 @@ async function resolveDestination(
   };
 }
 
+type TrafficSegment = {
+  start: number;
+  end: number;
+  speed: "NORMAL" | "SLOW" | "TRAFFIC_JAM";
+};
+
 type RouteInfo = {
   durationMinutes: number;
   distanceKm: number;
   coordinates: { latitude: number; longitude: number }[];
+  trafficSegments: TrafficSegment[];
 };
+
+// Sanitise Google speedReadingIntervals against the decoded polyline
+// length; anything malformed is dropped (app falls back to blue).
+function trafficSegments(raw: unknown, pointCount: number): TrafficSegment[] {
+  if (!Array.isArray(raw) || pointCount < 2) return [];
+  const out: TrafficSegment[] = [];
+  for (const seg of raw as Record<string, unknown>[]) {
+    const start = seg?.startPolylinePointIndex;
+    const end = seg?.endPolylinePointIndex;
+    const speed = seg?.speed;
+    if (
+      typeof start !== "number" || typeof end !== "number" ||
+      !Number.isFinite(start) || !Number.isFinite(end) ||
+      (speed !== "NORMAL" && speed !== "SLOW" && speed !== "TRAFFIC_JAM")
+    ) continue;
+    const a = Math.max(0, Math.min(pointCount - 1, Math.floor(start)));
+    const b = Math.max(a + 1, Math.min(pointCount - 1, Math.floor(end)));
+    out.push({ start: a, end: b, speed });
+  }
+  return out;
+}
 
 async function computeRoute(
   origin: LatLng,
@@ -238,7 +270,7 @@ async function computeRoute(
       "Content-Type": "application/json",
       "X-Goog-Api-Key": GOOGLE_KEY,
       "X-Goog-FieldMask": withPolyline
-        ? "routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline"
+        ? "routes.duration,routes.distanceMeters,routes.polyline.encodedPolyline,routes.travelAdvisory.speedReadingIntervals"
         : "routes.duration,routes.distanceMeters",
     },
     body: JSON.stringify({
@@ -247,6 +279,8 @@ async function computeRoute(
       ...(intermediates.length ? { intermediates } : {}),
       travelMode: "DRIVE",
       routingPreference: "TRAFFIC_AWARE",
+      // Traffic colours on the route polyline only (base route call).
+      ...(withPolyline ? { extraComputations: ["TRAFFIC_ON_POLYLINE"] } : {}),
       computeAlternativeRoutes: false,
       languageCode: "en",
       units: "METRIC",
@@ -261,17 +295,23 @@ async function computeRoute(
       duration?: string; // e.g. "1234s"
       distanceMeters?: number;
       polyline?: { encodedPolyline?: string };
+      travelAdvisory?: { speedReadingIntervals?: unknown };
     }[];
   } | null;
   const route = data?.routes?.[0];
   const seconds = route?.duration ? parseFloat(route.duration) : NaN;
   if (!route || !Number.isFinite(seconds)) return null;
+  const coordinates = route.polyline?.encodedPolyline
+    ? decodePolyline(route.polyline.encodedPolyline)
+    : [];
   return {
     durationMinutes: seconds / 60,
     distanceKm: (route.distanceMeters ?? 0) / 1000,
-    coordinates: route.polyline?.encodedPolyline
-      ? decodePolyline(route.polyline.encodedPolyline)
-      : [],
+    coordinates,
+    trafficSegments: trafficSegments(
+      route.travelAdvisory?.speedReadingIntervals,
+      coordinates.length,
+    ),
   };
 }
 
@@ -502,6 +542,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     durationMinutes: Math.round(base.durationMinutes * 10) / 10,
     distanceKm: Math.round(base.distanceKm * 100) / 100,
     coordinates: base.coordinates,
+    trafficSegments: base.trafficSegments,
     detours,
   });
 });

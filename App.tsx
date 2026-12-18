@@ -29,7 +29,7 @@ import type { PlaceHours } from './lib/hours';
 import {
   backendSignOut, backendUserFromSession, deleteBackendAccount, mergePinsOnSignIn,
   fetchUserPins, matchReel, saveUserPin, searchPlaceCandidates,
-  signInWithEmail, signInWithProviderToken, supabase, supabaseConfigured, syncPinChange,
+  removeUserPin, signInWithEmail, signInWithProviderToken, supabase, supabaseConfigured, syncPinChange,
 } from './lib/backend';
 import type { MatchCandidate, ReelMatchPlace } from './lib/backend';
 import { normalizeCity } from './lib/classify';
@@ -254,6 +254,9 @@ type RouteResult = {
   durationMinutes: number;
   distanceKm: number;
   coordinates: { latitude: number; longitude: number }[];
+  // Traffic ONLY on the route line (Google speedReadingIntervals via
+  // route-proxy). Absent on old backend -> plain blue route.
+  trafficSegments?: { start: number; end: number; speed: 'NORMAL' | 'SLOW' | 'TRAFFIC_JAM' }[];
   detours: { id: number; extraMinutes: number }[];
 };
 
@@ -868,7 +871,7 @@ function HoursLine({ p, big = false }: { p: Place; big?: boolean }) {
   );
 }
 
-function PlaceCard({ p, km, onOpen }: { p: Place; km: number | null; onOpen: (id: number) => void }) {
+function PlaceCard({ p, km, onOpen, onRemove }: { p: Place; km: number | null; onOpen: (id: number) => void; onRemove?: (p: Place) => void }) {
   return (
     <Pressable onPress={() => onOpen(p.id)} style={styles.card}>
       <PlacePhoto dark={currentTheme === 'dark'} place={p} width={CARD_IMG} height={CARD_IMG} radius={14} />
@@ -881,6 +884,12 @@ function PlaceCard({ p, km, onOpen }: { p: Place; km: number | null; onOpen: (id
         <HoursLine p={p} />
         <View style={styles.cardFoot}>
           {p.creatorsChoice ? <CreatorBadge /> : <View />}
+          {!!onRemove && (
+            <Pressable style={styles.removeBtn} hitSlop={8} onPress={() => onRemove(p)}
+              accessibilityRole="button" accessibilityLabel={`Remove ${p.name} from My Places`}>
+              <Text style={styles.removeBtnText}>🗑 Remove</Text>
+            </Pressable>
+          )}
           <WatchReelButton p={p} small />
         </View>
       </View>
@@ -1815,6 +1824,38 @@ export default function App() {
     } else pinPlace(p);
   }
 
+  // Remove one of the user's OWN pins (curated pin or saved-reel place).
+  // Curated CravePing places themselves are never deleted — unpinning
+  // only removes it from My Places. Alerts re-arm automatically via
+  // the pins/userPlaces effect, so its geofence is dropped too.
+  function confirmRemovePlace(p: Place) {
+    Alert.alert(
+      `Remove ${p.name}?`,
+      'It will be removed from My Places, its reel unpinned, and its passing alert turned off.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove', style: 'destructive',
+          onPress: () => {
+            if (p.id < 0) {
+              setUserPlaces((prev) => prev.filter((x) => x.id !== p.id));
+              if (auth?.backend) {
+                removeUserPin(auth.userId, p).catch(() =>
+                  setStatus(`Removed ${p.name} here — sync will retry when you are back online.`));
+              }
+            } else {
+              setPins((prev) => prev.filter((x) => x !== p.id));
+              if (auth?.backend) syncPinChange(auth.userId, p, false);
+            }
+            if (selectedId === p.id) setSelectedId(null);
+            setSub((cur) => (cur && (cur.k === 'detail' || cur.k === 'pinned') && cur.id === p.id ? null : cur));
+            setStatus(`Removed ${p.name} from My Places.`);
+          },
+        },
+      ],
+    );
+  }
+
   async function signOut() {
     mergedForRef.current = null;
     await backendSignOut();
@@ -1871,6 +1912,9 @@ export default function App() {
   );
   const cardFor = (p: Place) => (
     <PlaceCard key={p.id} p={p} km={kmTo(p)} onOpen={openDetail} />
+  );
+  const myCardFor = (p: Place) => (
+    <PlaceCard key={p.id} p={p} km={kmTo(p)} onOpen={openDetail} onRemove={confirmRemovePlace} />
   );
 
   // ── Tab screens ──
@@ -2067,6 +2111,12 @@ export default function App() {
         return;
       }
       const result = data as RouteResult;
+      result.trafficSegments = Array.isArray(data.trafficSegments)
+        ? data.trafficSegments.filter((seg: any) =>
+          Number.isFinite(seg?.start) && Number.isFinite(seg?.end)
+          && seg.end > seg.start
+          && ['NORMAL', 'SLOW', 'TRAFFIC_JAM'].includes(seg.speed))
+        : undefined;
       setRoute({ ...result, origin });
       setSheetOpen(false);
       setSelectedId(null);
@@ -2323,7 +2373,7 @@ export default function App() {
           ref={mapRef}
           style={styles.mapFull}
           provider={PROVIDER_GOOGLE}
-          showsTraffic
+          showsTraffic={false}
           showsCompass
           showsScale
           rotateEnabled
@@ -2344,8 +2394,21 @@ export default function App() {
           onRegionChangeComplete={() => { mapRef.current?.getCamera().then((c) => setMapHeading(c.heading ?? 0)).catch(() => undefined); }}
         >
           {route && route.coordinates.length > 1 && (
-            <Polyline coordinates={route.coordinates} strokeColor={C.blue} strokeWidth={5} />
+            <Polyline coordinates={route.coordinates} strokeColor={C.blue} strokeWidth={6} zIndex={2} />
           )}
+          {route?.trafficSegments?.map((seg, i) => {
+            const pts = route.coordinates.slice(
+              Math.max(0, seg.start),
+              Math.min(route.coordinates.length, seg.end + 1),
+            );
+            if (pts.length < 2) return null;
+            const color = seg.speed === 'TRAFFIC_JAM' ? '#d93025'
+              : seg.speed === 'SLOW' ? '#f9ab00' : '#34a853';
+            return (
+              <Polyline key={`traffic-${i}`} coordinates={pts}
+                strokeColor={color} strokeWidth={5} zIndex={3} />
+            );
+          })}
           {visibleMapPlaces.map((p) => (
             <Marker
               key={p.id}
@@ -2724,7 +2787,7 @@ export default function App() {
           ) : (
             pinnedPlaces
               .filter((p) => !activeMyCity || cityOf(p) === activeMyCity)
-              .map(cardFor)
+              .map(myCardFor)
           )}
           <Pressable style={styles.shareCard} onPress={() => setSub({ k: 'share' })}>
             <Text style={styles.shareTitle}>Share a reel to CravePing</Text>
@@ -2910,7 +2973,7 @@ export default function App() {
           </View>
         );
       }
-      const pinned = pins.includes(p.id);
+      const pinned = pins.includes(p.id) || p.id < 0;
       const km = kmTo(p);
       return (
         <ScrollView contentContainerStyle={[styles.scrollPad, styles.pad]} showsVerticalScrollIndicator={false}>
@@ -2938,9 +3001,16 @@ export default function App() {
               <Text style={styles.btnLightText}>Directions</Text>
             </Pressable>
           </View>
-          <Pressable style={[styles.pinBtn, pinned && styles.pinBtnOn]} onPress={() => togglePinDetail(p)}>
-            <Text style={styles.pinBtnText}>{pinned ? '✓ Pinned · remove' : '📌 Pin for my trip'}</Text>
-          </Pressable>
+          {p.id < 0 ? (
+            <Pressable style={[styles.pinBtn, styles.pinBtnOn]} onPress={() => confirmRemovePlace(p)}>
+              <Text style={styles.pinBtnText}>✓ Pinned · 🗑 Remove</Text>
+            </Pressable>
+          ) : (
+            <Pressable style={[styles.pinBtn, pinned && styles.pinBtnOn]}
+              onPress={() => (pinned ? confirmRemovePlace(p) : togglePinDetail(p))}>
+              <Text style={styles.pinBtnText}>{pinned ? '✓ Pinned · 🗑 Remove' : '📌 Pin for my trip'}</Text>
+            </Pressable>
+          )}
           <Pressable style={styles.rerouteBtn} onPress={() => rerouteThrough(p)}>
             <Text style={styles.rerouteBtnText}>{route ? '↪ Reroute through this' : '↪ Route to this'}</Text>
           </Pressable>
@@ -3396,6 +3466,12 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   cardFoot: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, gap: 8,
   },
+  removeBtn: {
+    borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: C.lineStrong,
+    backgroundColor: C.raised,
+  },
+  removeBtnText: { color: C.accent, fontSize: 12, fontWeight: '700' },
   reelLink: { color: C.text, fontSize: 14, fontWeight: '600', flexShrink: 0 },
   reelBtn: {
     backgroundColor: C.accent, borderRadius: 999, paddingVertical: 13, paddingHorizontal: 20,
@@ -3705,7 +3781,7 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   },
   sheetHandleWrap: { alignItems: 'center', paddingTop: 8, paddingBottom: 10 },
   sheetClose: {
-    position: 'absolute', top: 10, right: 14, width: 28, height: 28,
+    position: 'absolute', top: 8, right: 12, width: 26, height: 26,
     borderRadius: 999, backgroundColor: C.raised, alignItems: 'center',
     justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth,
     borderColor: C.lineStrong, zIndex: 2,
@@ -3719,6 +3795,9 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   sheetTitle: { color: C.text, fontSize: 22, fontWeight: '700', flexShrink: 1 },
   sheetTitleRow: {
     flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12,
+    // Reserve room for the ✕ at top-right so the count pill never
+    // slides underneath it.
+    paddingRight: 38,
   },
   foodCountPill: {
     flexDirection: 'row', alignItems: 'center', gap: 6,
