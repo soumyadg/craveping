@@ -8,6 +8,8 @@ import { StatusBar } from 'expo-status-bar';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import * as Speech from 'expo-speech';
+import { createAudioPlayer, setAudioModeAsync } from 'expo-audio';
+import type { AudioPlayer } from 'expo-audio';
 import * as KeepAwake from 'expo-keep-awake';
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
@@ -154,11 +156,16 @@ const RADIUS_M = 1000;
 
 WebBrowser.maybeCompleteAuthSession();
 
-// Navigation voice: Google-Maps-like, not the robotic device default.
-// Prefer a premium/enhanced en-GB female voice, then en-US premium,
-// then en-IN premium; compact/eloquence voices are penalised hard.
-// (Cloud TTS would sound better still, but that is a paid backend
-// option — this is the best free on-device voice.)
+// Navigation voice: cloud first (Supabase `tts-proxy`, Google
+// en-GB-Chirp3-HD-Aoede, hard-capped under the free monthly allowance
+// so the bill stays zero), device voice as fallback. The device path
+// prefers a premium/enhanced en-GB female voice, then en-US premium,
+// then en-IN premium; compact/eloquence voices are penalised hard —
+// but most phones have no premium voice downloaded, hence cloud first.
+const TTS_PROXY_URL = ((
+  process.env.EXPO_PUBLIC_CRAVEPING_TTS_PROXY_URL
+  ?? (process.env.EXPO_PUBLIC_CRAVEPING_PHOTO_PROXY_URL ?? '').replace(/\/photo-proxy\/?$/, '/tts-proxy')
+) || 'https://bnqusyqyiwycpgflifwx.supabase.co/functions/v1/tts-proxy').replace(/\/$/, '');
 let navVoiceId: string | undefined;
 let navVoiceLang = 'en-GB';
 const navVoiceReady = Speech.getAvailableVoicesAsync().then((voices) => {
@@ -187,14 +194,48 @@ const navVoiceReady = Speech.getAvailableVoicesAsync().then((voices) => {
   }
 }).catch(() => undefined);
 
-function speakNav(text: string) {
-  Speech.stop();
+let navPlayer: AudioPlayer | null = null;
+let navSpeakSeq = 0;
+
+function speakNavDevice(text: string) {
   navVoiceReady.finally(() => {
     Speech.speak(text, {
       voice: navVoiceId, language: navVoiceLang, rate: 1.0, pitch: 1.0,
       useApplicationAudioSession: false,
     });
   });
+}
+
+function speakNav(text: string) {
+  const seq = ++navSpeakSeq;
+  Speech.stop();
+  try { navPlayer?.pause(); navPlayer?.remove(); } catch { /* already gone */ }
+  navPlayer = null;
+
+  const url = `${TTS_PROXY_URL}?text=${encodeURIComponent(text.slice(0, 300))}`;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 4000);
+  // Fetch-check first (the function caches by text, so the player's own
+  // GET of the same URL is free — no double synthesis/character count).
+  // Any failure: over cap, backend down, slow network -> device voice.
+  fetch(url, { signal: ctrl.signal })
+    .then(async (res) => {
+      clearTimeout(timer);
+      const type = res.headers.get('content-type') ?? '';
+      if (!res.ok || !type.includes('audio')) throw new Error('tts unavailable');
+      await res.arrayBuffer(); // drain so the server cache is warm
+      if (seq !== navSpeakSeq) return; // superseded by a newer summary
+      await setAudioModeAsync({
+        playsInSilentMode: true, interruptionMode: 'duckOthers',
+      }).catch(() => undefined);
+      if (seq !== navSpeakSeq) return;
+      navPlayer = createAudioPlayer(url);
+      navPlayer.play();
+    })
+    .catch(() => {
+      clearTimeout(timer);
+      if (seq === navSpeakSeq) speakNavDevice(text);
+    });
 }
 
 // Route + detour backend (Supabase Edge Function `route-proxy`; the
@@ -1087,6 +1128,23 @@ export default function App() {
   const [stops, setStops] = useState<StopInput[]>(['']);
   const [detour, setDetour] = useState<5 | 10 | 15 | 20>(5);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const sheetOpenRef = useRef(false);
+  sheetOpenRef.current = sheetOpen;
+  // Route sheet handle: tap toggles, drag down collapses, drag up
+  // expands. Only the handle area carries this — the detour slider and
+  // detour list below keep their own gestures/scrolling.
+  const sheetPan = useRef(PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onMoveShouldSetPanResponder: (_e, g) =>
+      Math.abs(g.dy) > 8 && Math.abs(g.dy) > Math.abs(g.dx),
+    onPanResponderRelease: (_e, g) => {
+      if (g.dy > 40) setSheetOpen(false);
+      else if (g.dy < -40) setSheetOpen(true);
+      else if (Math.abs(g.dy) < 10 && Math.abs(g.dx) < 10) {
+        setSheetOpen(!sheetOpenRef.current);
+      }
+    },
+  })).current;
   const [navigating, setNavigating] = useState(false);
   const [voiceOn, setVoiceOn] = useState(true);
   const [mapHeading, setMapHeading] = useState(0);
@@ -2513,12 +2571,19 @@ export default function App() {
             onOpen={openDetail} onDismiss={() => setDismissedId(passingPlace.id)} />
         ) : heroMode ? null : (
           <View style={styles.bottomSheet}>
-            <Pressable onPress={() => setSheetOpen((v) => !v)} hitSlop={12}
+            <View {...sheetPan.panHandlers}
               accessibilityRole="button"
               accessibilityLabel={sheetOpen ? 'Collapse route details' : 'Expand route details'}
               style={styles.sheetHandleWrap}>
               <View style={styles.sheetHandle} />
-            </Pressable>
+            </View>
+            {sheetOpen && (
+              <Pressable style={styles.sheetClose} hitSlop={10}
+                onPress={() => setSheetOpen(false)}
+                accessibilityRole="button" accessibilityLabel="Collapse route details">
+                <Text style={styles.sheetCloseText}>✕</Text>
+              </Pressable>
+            )}
             {sheetOpen && (<>
             {route ? (
               <>
@@ -3611,7 +3676,14 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
     paddingTop: 6, paddingBottom: 16,
     borderTopWidth: StyleSheet.hairlineWidth, borderColor: C.lineStrong,
   },
-  sheetHandleWrap: { alignItems: 'center', paddingBottom: 2 },
+  sheetHandleWrap: { alignItems: 'center', paddingTop: 8, paddingBottom: 10 },
+  sheetClose: {
+    position: 'absolute', top: 10, right: 14, width: 28, height: 28,
+    borderRadius: 999, backgroundColor: C.raised, alignItems: 'center',
+    justifyContent: 'center', borderWidth: StyleSheet.hairlineWidth,
+    borderColor: C.lineStrong, zIndex: 2,
+  },
+  sheetCloseText: { color: C.textSub, fontSize: 13, fontWeight: '700', lineHeight: 15 },
   sheetHandle: {
     alignSelf: 'center', width: 44, height: 5, borderRadius: 999,
     backgroundColor: C.lineStrong,
