@@ -8,6 +8,7 @@ import { StatusBar } from 'expo-status-bar';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Location from 'expo-location';
 import * as Speech from 'expo-speech';
+import * as KeepAwake from 'expo-keep-awake';
 import * as Notifications from 'expo-notifications';
 import * as TaskManager from 'expo-task-manager';
 import * as AppleAuthentication from 'expo-apple-authentication';
@@ -153,34 +154,44 @@ const RADIUS_M = 1000;
 
 WebBrowser.maybeCompleteAuthSession();
 
-// Navigation voice: pick the most natural Indian-English voice the
-// device offers (Google TTS voices on Android, enhanced Veena/Rishi
-// on iOS) instead of the robotic default.
+// Navigation voice: Google-Maps-like, not the robotic device default.
+// Prefer a premium/enhanced en-GB female voice, then en-US premium,
+// then en-IN premium; compact/eloquence voices are penalised hard.
+// (Cloud TTS would sound better still, but that is a paid backend
+// option — this is the best free on-device voice.)
 let navVoiceId: string | undefined;
+let navVoiceLang = 'en-GB';
 const navVoiceReady = Speech.getAvailableVoicesAsync().then((voices) => {
+  const female = ['serena', 'stephanie', 'kate', 'martha', 'samantha', 'ava',
+    'allison', 'susan', 'zoe', 'veena', 'heera', 'priya', 'female'];
   const score = (v: { identifier: string; name: string; language: string; quality?: string }) => {
     let n = 0;
-    const lang = (v.language || '').toLowerCase();
+    const lang = (v.language || '').toLowerCase().replace('_', '-');
     const id = `${v.identifier} ${v.name}`.toLowerCase();
-    if (lang.startsWith('en-in')) n += 40;
-    else if (lang.startsWith('en-gb')) n += 20;
-    else if (lang.startsWith('en')) n += 10;
-    if (v.quality === 'Enhanced') n += 35;
-    if (id.includes('premium')) n += 45;
-    if (id.includes('network') || id.includes('enhanced')) n += 30;
-    if (id.includes('veena') || id.includes('rishi') || id.includes('heera')) n += 10;
-    if (id.includes('compact') || id.includes('eloquence') || id.includes('default')) n -= 60;
+    if (lang.startsWith('en-gb')) n += 100;
+    else if (lang.startsWith('en-us')) n += 70;
+    else if (lang.startsWith('en-in')) n += 40;
+    else if (lang.startsWith('en')) n += 20;
+    else return -100;
+    if (id.includes('premium')) n += 60;
+    if (v.quality === 'Enhanced') n += 50;
+    if (id.includes('enhanced') || id.includes('network')) n += 40;
+    if (female.some((f) => id.includes(f))) n += 25;
+    if (id.includes('compact') || id.includes('eloquence') || id.includes('default')) n -= 80;
     return n;
   };
   const best = [...voices].sort((a, b) => score(b) - score(a))[0];
-  if (best && score(best) > 0) navVoiceId = best.identifier;
+  if (best && score(best) > 0) {
+    navVoiceId = best.identifier;
+    navVoiceLang = best.language || navVoiceLang;
+  }
 }).catch(() => undefined);
 
 function speakNav(text: string) {
   Speech.stop();
   navVoiceReady.finally(() => {
     Speech.speak(text, {
-      voice: navVoiceId, language: 'en-IN', rate: 0.92, pitch: 0.96,
+      voice: navVoiceId, language: navVoiceLang, rate: 1.0, pitch: 1.0,
       useApplicationAudioSession: false,
     });
   });
@@ -359,6 +370,18 @@ const distKm = (aLat: number, aLng: number, bLat: number, bLng: number) => {
   const h = Math.sin(x / 2) ** 2 +
     Math.cos((aLat * Math.PI) / 180) * Math.cos((bLat * Math.PI) / 180) * Math.sin(y / 2) ** 2;
   return 12742 * Math.asin(Math.sqrt(h));
+};
+// Navigation camera centre, shifted ahead of the car along its heading
+// so the arrow sits in the lower third and most of the screen shows
+// the road ahead (Google Maps style). 200m at zoom 17 (~1.1m/px at
+// Kolkata) is ~180px of ground offset before pitch foreshortening.
+const NAV_AHEAD_METERS = 200;
+const pointAhead = (lat: number, lng: number, headingDeg: number, meters = NAV_AHEAD_METERS) => {
+  const rad = (headingDeg * Math.PI) / 180;
+  return {
+    latitude: lat + (meters * Math.cos(rad)) / 111320,
+    longitude: lng + (meters * Math.sin(rad)) / (111320 * Math.cos((lat * Math.PI) / 180)),
+  };
 };
 const reelId = (url: string) =>
   url.match(/instagram\.com\/(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/)?.[1] ?? null;
@@ -1304,6 +1327,14 @@ export default function App() {
     })().catch(() => setStatus('Could not get location.'));
   }, [introSeen]);
 
+  // Like Google Maps: screen stays awake while the map / a route /
+  // navigation is open, and is released on other tabs.
+  useEffect(() => {
+    if (tab !== 'map' && !route && !navigating) return;
+    KeepAwake.activateKeepAwakeAsync('craveping-map').catch(() => {});
+    return () => { KeepAwake.deactivateKeepAwake('craveping-map').catch(() => {}); };
+  }, [tab, route, navigating]);
+
   useEffect(() => {
     if (!coords || heroCentredRef.current || mapTouchedRef.current || route || !mapRef.current) return;
     heroCentredRef.current = true;
@@ -1315,7 +1346,8 @@ export default function App() {
 
   // While navigating, track the car like Google Maps: frequent GPS,
   // heading from the device (or movement bearing), camera follows
-  // with the car centred, tilted, heading-up.
+  // tilted and heading-up, centre shifted ahead so the arrow sits
+  // in the lower third with most of the screen showing the road ahead.
   useEffect(() => {
     if (!navigating) { carCamRef.current = null; return; }
     let cancelled = false;
@@ -1344,7 +1376,7 @@ export default function App() {
           carCamRef.current = { lat, lng, heading };
           setMapHeading(heading);
           mapRef.current?.animateCamera({
-            center: { latitude: lat, longitude: lng },
+            center: pointAhead(lat, lng, heading),
             pitch: 55, heading, zoom: 17,
           }, { duration: 800 });
         }
@@ -2136,9 +2168,11 @@ export default function App() {
       const first = route.coordinates[0];
       const ahead = route.coordinates[Math.min(8, route.coordinates.length - 1)];
       if (first) {
-        if (ahead) { setCarHeading(bearing(first, ahead)); setMapHeading(bearing(first, ahead)); }
+        const startHeading = ahead ? bearing(first, ahead) : 0;
+        if (ahead) { setCarHeading(startHeading); setMapHeading(startHeading); }
         mapRef.current?.animateCamera({
-          center: first, pitch: 55, heading: ahead ? bearing(first, ahead) : 0, zoom: 17,
+          center: pointAhead(first.latitude, first.longitude, startHeading),
+          pitch: 55, heading: startHeading, zoom: 17,
         }, { duration: 900 });
       }
       if (voiceOn) {
@@ -2160,7 +2194,14 @@ export default function App() {
       const c = coords && distKm(coords.lat, coords.lng, 22.5726, 88.3639) <= 100
         ? { latitude: coords.lat, longitude: coords.lng }
         : route?.coordinates[0];
-      if (c) mapRef.current?.animateCamera({ center: c, zoom: navigating ? 17 : 14 }, { duration: 600 });
+      if (c) {
+        mapRef.current?.animateCamera(
+          navigating
+            ? { center: pointAhead(c.latitude, c.longitude, carHeading), pitch: 55, heading: carHeading, zoom: 17 }
+            : { center: c, zoom: 14 },
+          { duration: 600 },
+        );
+      }
     };
     const toggleVoice = () => {
       const next = !voiceOn;
@@ -2194,7 +2235,7 @@ export default function App() {
           ref={mapRef}
           style={styles.mapFull}
           provider={PROVIDER_GOOGLE}
-          showsTraffic={false}
+          showsTraffic
           showsCompass
           showsScale
           rotateEnabled
