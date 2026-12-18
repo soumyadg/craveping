@@ -82,11 +82,15 @@ function audioResponse(bytes: Uint8Array): Response {
 async function reserveChars(count: number): Promise<boolean> {
   if (!SUPABASE_URL || !SERVICE_KEY) return false;
   const month = new Date().toISOString().slice(0, 7); // YYYY-MM (UTC)
-  const headers = {
+  // New-style sb_secret_ keys go in apikey only — as a Bearer token
+  // PostgREST rejects them and the request falls back to anon (denied).
+  const headers: Record<string, string> = {
     apikey: SERVICE_KEY,
-    Authorization: `Bearer ${SERVICE_KEY}`,
     "Content-Type": "application/json",
   };
+  if (!SERVICE_KEY.startsWith("sb_")) {
+    headers.Authorization = `Bearer ${SERVICE_KEY}`;
+  }
   const base = `${SUPABASE_URL}/rest/v1/tts_usage`;
 
   const read = await fetch(

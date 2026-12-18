@@ -1481,7 +1481,15 @@ export default function App() {
   }, [auth]);
 
   const armGeofences = useCallback(async (pinIds: number[]) => {
-    const here = coords ?? { lat: 22.5726, lng: 88.3639 };
+    // Arm the 20 nearest to where the user actually is; only fall back
+    // to Kolkata centre if no fix can be obtained at all.
+    let here = coords;
+    if (!here) {
+      const pos = await Location.getLastKnownPositionAsync().catch(() => null)
+        ?? await Location.getCurrentPositionAsync({}).catch(() => null);
+      if (pos) here = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+    }
+    here = here ?? { lat: 22.5726, lng: 88.3639 };
     const nearest20 = [...PLACES.filter((p) => pinIds.includes(p.id)), ...userPlaces]
       .sort((a, b) => distKm(here.lat, here.lng, a.lat, a.lng) - distKm(here.lat, here.lng, b.lat, b.lng))
       .slice(0, 20);
@@ -2960,20 +2968,39 @@ export default function App() {
     }
 
     if (s.k === 'nearest') {
-      const nearList = PLACES
-        .filter((p) => source !== 'mine' || pins.includes(p.id))
-        .sort((a, b) => (kmTo(a) ?? 0) - (kmTo(b) ?? 0));
+      // Near me = real distance from the user's actual location only.
+      // Never sort by kmTo(): it returns null beyond 100 km (display
+      // guard), and null-as-0 put London places first in Kolkata.
+      const NEAR_RADIUS_KM = 50;
+      const pool = source === 'mine' ? pinnedPlaces : PLACES;
+      const nearList = coords
+        ? pool
+          .map((p) => ({ p, km: distKm(coords.lat, coords.lng, p.lat, p.lng) }))
+          .filter((x) => x.km <= NEAR_RADIUS_KM)
+          .sort((a, b) => a.km - b.km)
+          .map((x) => x.p)
+        : pool.filter((p) => cityOf(p) === 'Kolkata');
       return (
         <ScrollView contentContainerStyle={styles.scrollPad} showsVerticalScrollIndicator={false}>
           {headerFor('Nearest first, around you.')}
           <View style={styles.pad}>
             <SubTop
               title="Near me"
-              sub="Sorted by distance from where you are."
+              sub={coords
+                ? `Within ${NEAR_RADIUS_KM} km of you, nearest first.`
+                : 'Location off — showing Kolkata places. Turn on location for places near you.'}
               onBack={back}
               right={<AlertsPill on={alertsOn} onPress={toggleAlerts} />}
             />
-            {nearList.map(cardFor)}
+            {nearList.length
+              ? nearList.map(cardFor)
+              : (
+                <Text style={styles.empty}>
+                  {source === 'mine'
+                    ? `None of your places are within ${NEAR_RADIUS_KM} km of you yet. Pin a reel nearby, or switch to CravePing places.`
+                    : `No CravePing places within ${NEAR_RADIUS_KM} km of you yet.`}
+                </Text>
+              )}
             <PhotoAttributionFooter dark={theme === 'dark'} />
           </View>
         </ScrollView>
