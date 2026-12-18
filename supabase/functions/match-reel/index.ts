@@ -437,12 +437,81 @@ type Candidate = {
   googlePlaceId: string | null; types: string[];
   city: string | null; country: string | null;
   confidence: number; why: string;
+  // Food-only guard (v6): false = not saveable yet, shops later.
+  foodOnly: boolean; nonFoodReason: string | null;
 };
 
 const FOOD_TYPES = new Set([
   "restaurant", "cafe", "bakery", "bar", "meal_takeaway", "meal_delivery",
   "food", "coffee_shop", "dessert_shop", "ice_cream_shop", "pub",
+  "grocery_store", "supermarket", "convenience_store", "food_store",
+  "market", "farmers_market", "liquor_store", "wine_store",
+  "butcher_shop", "seafood_market", "tea_house", "sandwich_shop",
+  "fast_food_restaurant",
 ]);
+const NON_FOOD_TYPES = new Set([
+  "clothing_store", "shoe_store", "jewelry_store", "furniture_store",
+  "electronics_store", "home_goods_store", "department_store",
+  "shopping_mall", "book_store", "toy_store", "sporting_goods_store",
+  "hardware_store", "pet_store", "florist", "beauty_salon", "hair_salon",
+  "spa", "gym", "pharmacy", "drugstore", "hospital", "doctor", "dentist",
+  "school", "university", "bank", "atm", "gas_station", "car_repair",
+  "car_dealer", "lodging", "hotel", "movie_theater", "museum",
+  "tourist_attraction", "park", "place_of_worship", "church", "mosque",
+  "hindu_temple", "synagogue", "real_estate_agency", "lawyer",
+  "travel_agency", "laundry", "veterinary_care", "bicycle_store",
+  "cell_phone_store", "gift_shop", "cosmetics_store",
+]);
+export const NON_FOOD_POKE =
+  "That's not food 👀 CravePing is food-only for now — shops are coming later.";
+const NON_FOOD_NAME =
+  /\b(apparel|clothing|clothes|garments?|scarf|scarves|saree|sari|boutique|fashion|jewellery|jewelry|footwear|shoes?|sneakers?|furniture|electronics?|mobile shop|salon|spa|gym|pharmacy|opticals?|watch store|handbags?|cosmetics?|perfume)\b/i;
+const FOOD_NAME =
+  /\b(restaurant|cafe|café|bakery|biryani|kebab|dhaba|eatery|kitchen|food|mishti|sweets?|gur|jaggery|chaat|momo|pizza|burger|coffee|tea|bar|pub|grill|diner|bistro|stall|market|grocery|supermarket|confection|patisserie|dessert|ice ?cream)\b/i;
+
+// Food only can be saved for now. Food shops (bakery, grocery, sweet
+// shops, food markets) stay allowed; clear non-food is flagged so
+// the app pokes instead of pinning. Unknown/generic types allowed
+// (street food often looks like point_of_interest/store).
+export function foodOnlyVerdict(
+  c: { name: string; types: string[] },
+  caption?: string | null,
+): { foodOnly: boolean; nonFoodReason: string | null } {
+  if (c.types.some((t) => FOOD_TYPES.has(t) || /_restaurant$/.test(t))) {
+    return { foodOnly: true, nonFoodReason: null };
+  }
+  if (c.types.some((t) => NON_FOOD_TYPES.has(t))) {
+    return { foodOnly: false, nonFoodReason: NON_FOOD_POKE };
+  }
+  if (NON_FOOD_NAME.test(c.name) && !FOOD_NAME.test(c.name)) {
+    return { foodOnly: false, nonFoodReason: NON_FOOD_POKE };
+  }
+  if (caption && NON_FOOD_NAME.test(caption) && !FOOD_NAME.test(c.name) && !c.types.length) {
+    return { foodOnly: false, nonFoodReason: NON_FOOD_POKE };
+  }
+  return { foodOnly: true, nonFoodReason: null };
+}
+
+export function candidateDedupeKey(
+  c: { name: string; lat: number; lng: number; googlePlaceId: string | null },
+): string {
+  if (c.googlePlaceId) return `g:${c.googlePlaceId}`;
+  const n = c.name.toLowerCase().normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+  return `n:${n}|${c.lat.toFixed(4)}|${c.lng.toFixed(4)}`;
+}
+export function dedupeCandidates<T extends {
+  name: string; lat: number; lng: number; googlePlaceId: string | null;
+}>(list: T[]): T[] {
+  const seen = new Set<string>(); const out: T[] = [];
+  for (const c of list) {
+    const keys = [candidateDedupeKey(c),
+      candidateDedupeKey({ ...c, googlePlaceId: null })];
+    if (keys.some((k) => seen.has(k))) continue;
+    keys.forEach((k) => seen.add(k)); out.push(c);
+  }
+  return out;
+}
 
 function cityCountry(components: { longText?: string; types?: string[] }[] | undefined) {
   const pick = (kind: string) =>
@@ -457,7 +526,7 @@ function cityCountry(components: { longText?: string; types?: string[] }[] | und
 async function placesSearch(
   query: string,
   bias: { latitude: number; longitude: number },
-): Promise<Omit<Candidate, "confidence" | "why">[]> {
+): Promise<Omit<Candidate, "confidence" | "why" | "foodOnly" | "nonFoodReason">[]> {
   const res = await fetch(`${PLACES_BASE}/places:searchText`, {
     method: "POST",
     headers: {
@@ -527,7 +596,7 @@ function nameTokens(s: string): string[] {
 }
 
 function scoreCandidate(
-  c: Omit<Candidate, "confidence" | "why">,
+  c: Omit<Candidate, "confidence" | "why" | "foodOnly" | "nonFoodReason">,
   query: string,
   queryRank: number,
   caption: string,
@@ -573,12 +642,15 @@ async function candidatesForQueries(
       // Wrong-city rejection: detected caption city is authoritative.
       if (opts?.enforceCity && opts.city &&
         !candidateInCity(c, opts.city, opts.centre)) return;
-      const key = c.googlePlaceId ?? `${c.name}|${c.lat}|${c.lng}`;
+      const key = candidateDedupeKey(c);
       const { confidence, why } = scoreCandidate(c, queries[rank], rank, caption, opts?.city, opts?.centre);
       const adjusted = Math.max(0.05, confidence - i * 0.03);
       const existing = byId.get(key);
       if (!existing || adjusted > existing.confidence) {
-        byId.set(key, { ...c, confidence: Math.round(adjusted * 100) / 100, why });
+        byId.set(key, {
+          ...c, confidence: Math.round(adjusted * 100) / 100, why,
+          ...foodOnlyVerdict(c, caption),
+        });
       }
     });
     if ([...byId.values()].some((c) => c.confidence >= 0.85)) break;
@@ -615,7 +687,7 @@ async function matchListPlaces(
   bias: { latitude: number; longitude: number },
   centre?: { latitude: number; longitude: number } | null,
 ): Promise<{ query: string; candidate: Candidate | null }[]> {
-  return Promise.all(names.map(async (name) => {
+  const matched = await Promise.all(names.map(async (name) => {
     const query = name.toLowerCase().includes(city.toLowerCase())
       ? name : `${name} ${city}`;
     const results = await placesSearch(query, bias);
@@ -624,7 +696,9 @@ async function matchListPlaces(
       if (!candidateInCity(c, city, centre ?? bias)) return;
       const { confidence, why } = scoreCandidate(c, query, 0, caption, city, centre ?? bias);
       const adjusted = Math.round(Math.max(0.05, confidence - i * 0.03) * 100) / 100;
-      if (!best || adjusted > best.confidence) best = { ...c, confidence: adjusted, why };
+      if (!best || adjusted > best.confidence) {
+        best = { ...c, confidence: adjusted, why, ...foodOnlyVerdict(c, caption) };
+      }
     });
     // Junk guard: a candidate sharing no name token with the query and
     // scoring low is not a match — report the name as unmatched.
@@ -636,6 +710,16 @@ async function matchListPlaces(
     }
     return { query: name, candidate: best };
   }));
+  // Same place matched for two list entries shows once (first wins);
+  // unmatched names stay so the app can offer manual search.
+  const seen = new Set<string>();
+  return matched.filter((p) => {
+    if (!p.candidate) return true;
+    const keys = [candidateDedupeKey(p.candidate),
+      candidateDedupeKey({ ...p.candidate, googlePlaceId: null })];
+    if (keys.some((k) => seen.has(k))) return false;
+    keys.forEach((k) => seen.add(k)); return true;
+  });
 }
 
 // ── Handler ──────────────────────────────────────────────────────────
@@ -705,7 +789,7 @@ async function handle(req: Request): Promise<Response> {
       city,
       queries: listNames.map((n) => `${n} ${city}`),
       places,
-      candidates: places.map((p) => p.candidate).filter(Boolean),
+      candidates: dedupeCandidates(places.map((p) => p.candidate).filter(Boolean) as Candidate[]),
     });
   }
 

@@ -10,7 +10,7 @@
 // The service_role key and the Google Places key never go in the app.
 
 import 'react-native-url-polyfill/auto';
-import { classifyFood, cityFromAddress, normalizeCity } from './classify';
+import { classifyFood, cityFromAddress, dedupePlaces, foodOnlyVerdict, normalizeCity, NON_FOOD_POKE } from './classify';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import type { Session, SupabaseClient, User } from '@supabase/supabase-js';
@@ -334,6 +334,9 @@ export type MatchCandidate = {
   country: string | null;
   confidence: number; // 0..1
   why: string;
+  // Food-only guard: false = not saveable yet (shops coming later).
+  foodOnly: boolean;
+  nonFoodReason: string | null;
 };
 
 export type ReelMatchPlace = { query: string; candidate: MatchCandidate | null };
@@ -364,19 +367,28 @@ export function normalizeCandidates(raw: unknown): MatchCandidate[] {
     const lat = Number(c.lat), lng = Number(c.lng);
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
     const conf = Number(c.confidence);
+    const types = Array.isArray(c.types) ? c.types.filter((t: any) => typeof t === 'string') : [];
+    // Defence in depth: recompute locally even if backend flagged it
+    // (old backend sends no flag; new backend flag also honoured).
+    const verdict = foodOnlyVerdict({ name: c.name, types });
+    const foodOnly = c.foodOnly === false ? false : verdict.food;
     out.push({
       name: c.name,
       address: typeof c.address === 'string' ? c.address : null,
       lat, lng,
       googlePlaceId: typeof c.googlePlaceId === 'string' ? c.googlePlaceId : null,
-      types: Array.isArray(c.types) ? c.types.filter((t: any) => typeof t === 'string') : [],
+      types,
       city: typeof c.city === 'string' ? c.city : null,
       country: typeof c.country === 'string' ? c.country : null,
       confidence: Number.isFinite(conf) ? Math.min(1, Math.max(0, conf)) : 0,
       why: typeof c.why === 'string' && c.why ? c.why : 'possible match',
+      foodOnly,
+      nonFoodReason: foodOnly ? null
+        : (typeof c.nonFoodReason === 'string' && c.nonFoodReason ? c.nonFoodReason : NON_FOOD_POKE),
     });
   }
-  return out;
+  // Round-up dupes: same place listed twice shows once.
+  return dedupePlaces(out);
 }
 
 async function matchReelCall(body: Record<string, unknown>): Promise<any> {
@@ -405,14 +417,24 @@ export async function matchReel(input: {
     sourceText: typeof data?.sourceText === 'string' ? data.sourceText : '',
     queries: Array.isArray(data?.queries) ? data.queries : [],
     city: typeof data?.city === 'string' ? normalizeCity(data.city) : null,
-    places: Array.isArray(data?.places)
-      ? data.places
+    places: (() => {
+      if (!Array.isArray(data?.places)) return [];
+      const seen = new Set<string>();
+      return data.places
         .filter((p: any) => p && typeof p.query === 'string' && p.query.trim())
         .map((p: any) => ({
           query: p.query,
           candidate: normalizeCandidates(p.candidate ? [p.candidate] : [])[0] ?? null,
         }))
-      : [],
+        .filter((p: ReelMatchPlace) => {
+          if (!p.candidate) return true; // unmatched names stay for manual search
+          const keys = [p.candidate.googlePlaceId ? `g:${p.candidate.googlePlaceId}` : '',
+            `n:${p.candidate.name.toLowerCase()}|${p.candidate.lat.toFixed(4)}|${p.candidate.lng.toFixed(4)}`]
+            .filter(Boolean);
+          if (keys.some((k) => seen.has(k))) return false;
+          keys.forEach((k) => seen.add(k)); return true;
+        });
+    })(),
     candidates: normalizeCandidates(data?.candidates),
   };
 }
@@ -437,6 +459,7 @@ export async function saveUserPin(
   reelUrl: string | null,
   source: 'shared_reel' | 'manual',
 ): Promise<UserPinRow> {
+  if (!candidate.foodOnly) throw new Error(candidate.nonFoodReason ?? NON_FOOD_POKE);
   if (!supabase) throw new Error('Backend not configured');
   const city = normalizeCity(candidate.city) ?? cityFromAddress(candidate.address) ?? 'Kolkata';
   const row = {

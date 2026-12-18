@@ -108,3 +108,92 @@ export function cityFromAddress(address: string | null | undefined): string | nu
   }
   return null;
 }
+
+// ── Food-only guard (build 10) ────────────────────────────────────
+// People share apparel/scarf/etc. reels too. CravePing saves FOOD
+// only for now; shops come later. Clear non-food Google types or
+// name signals are blocked with a friendly poke. Food shops stay
+// allowed: bakery, grocery/supermarket, sweet shops, food markets,
+// cafes/restaurants/bars/street food/cloud kitchens.
+export const NON_FOOD_POKE =
+  "That's not food 👀 CravePing is food-only for now — shops are coming later.";
+
+const FOOD_GOOGLE_TYPES = new Set([
+  'restaurant', 'cafe', 'coffee_shop', 'bakery', 'bar', 'pub',
+  'meal_takeaway', 'meal_delivery', 'food', 'dessert_shop',
+  'ice_cream_shop', 'grocery_store', 'supermarket', 'convenience_store',
+  'food_store', 'market', 'farmers_market', 'liquor_store',
+  'wine_store', 'butcher_shop', 'seafood_market', 'tea_house',
+  'sandwich_shop', 'pizza_restaurant', 'fast_food_restaurant',
+]);
+const NON_FOOD_GOOGLE_TYPES = new Set([
+  'clothing_store', 'shoe_store', 'jewelry_store', 'furniture_store',
+  'electronics_store', 'home_goods_store', 'department_store',
+  'shopping_mall', 'book_store', 'toy_store', 'sporting_goods_store',
+  'hardware_store', 'pet_store', 'florist', 'beauty_salon', 'hair_salon',
+  'spa', 'gym', 'pharmacy', 'drugstore', 'hospital', 'doctor', 'dentist',
+  'school', 'university', 'bank', 'atm', 'gas_station', 'car_repair',
+  'car_dealer', 'lodging', 'hotel', 'movie_theater', 'museum',
+  'tourist_attraction', 'park', 'place_of_worship', 'church', 'mosque',
+  'hindu_temple', 'synagogue', 'real_estate_agency', 'lawyer',
+  'travel_agency', 'laundry', 'veterinary_care', 'bicycle_store',
+  'cell_phone_store', 'gift_shop', 'cosmetics_store',
+]);
+const NON_FOOD_NAME =
+  /\b(apparel|clothing|clothes|garments?|scarf|scarves|saree|sari|boutique|fashion|jewellery|jewelry|footwear|shoes?|sneakers?|furniture|electronics?|mobile shop|salon|spa|gym|pharmacy|opticals?|watch store|handbags?|cosmetics?|perfume)\b/i;
+const FOOD_NAME =
+  /\b(restaurant|cafe|café|bakery|biryani|kebab|dhaba|eatery|kitchen|food|mishti|sweets?|gur|jaggery|chaat|momo|pizza|burger|coffee|tea|bar|pub|grill|diner|bistro|stall|market|grocery|supermarket|confection|patisserie|dessert|ice ?cream)\b/i;
+
+export type FoodVerdict = { food: boolean; reason: string | null };
+export function foodOnlyVerdict(input: {
+  name?: string | null;
+  types?: string[] | null;
+  caption?: string | null;
+}): FoodVerdict {
+  const types = input.types ?? [];
+  // Any food type wins (a bakery inside a mall is still food).
+  if (types.some((t) => FOOD_GOOGLE_TYPES.has(t) || /_restaurant$/.test(t))) {
+    return { food: true, reason: null };
+  }
+  if (types.some((t) => NON_FOOD_GOOGLE_TYPES.has(t))) {
+    return { food: false, reason: NON_FOOD_POKE };
+  }
+  const name = input.name ?? '';
+  if (NON_FOOD_NAME.test(name) && !FOOD_NAME.test(name)) {
+    return { food: false, reason: NON_FOOD_POKE };
+  }
+  // Caption strongly about shopping + no food signal on the place.
+  if (input.caption && NON_FOOD_NAME.test(input.caption)
+    && !FOOD_NAME.test(name) && !types.length) {
+    return { food: false, reason: NON_FOOD_POKE };
+  }
+  // Unknown/generic types (point_of_interest, establishment, store):
+  // street food and sweet shops often look like this — allow.
+  return { food: true, reason: null };
+}
+
+// Same place twice (round-up dupes, curated + user-pinned copy):
+// dedupe by Google place id, else normalised name + coords rounded
+// to ~11 m. Same name at different coords = legit branch, kept.
+export function placeDedupeKey(p: {
+  name: string; lat: number; lng: number; googlePlaceId?: string | null;
+}): string {
+  if (p.googlePlaceId) return `g:${p.googlePlaceId}`;
+  const n = p.name.toLowerCase().normalize('NFD')
+    .replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  return `n:${n}|${p.lat.toFixed(4)}|${p.lng.toFixed(4)}`;
+}
+export function dedupePlaces<T extends {
+  name: string; lat: number; lng: number; googlePlaceId?: string | null;
+}>(list: T[]): T[] {
+  const seen = new Set<string>(); const out: T[] = [];
+  for (const p of list) {
+    // Check both keys: same place may arrive once with a Google id
+    // and once without (curated copy vs user-pinned copy).
+    const keys = [placeDedupeKey(p),
+      placeDedupeKey({ ...p, googlePlaceId: null })];
+    if (keys.some((k) => seen.has(k))) continue;
+    keys.forEach((k) => seen.add(k)); out.push(p);
+  }
+  return out;
+}

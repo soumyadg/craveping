@@ -32,7 +32,7 @@ import {
   removeUserPin, signInWithEmail, signInWithProviderToken, supabase, supabaseConfigured, syncPinChange,
 } from './lib/backend';
 import type { MatchCandidate, ReelMatchPlace } from './lib/backend';
-import { normalizeCity } from './lib/classify';
+import { dedupePlaces, normalizeCity, NON_FOOD_POKE } from './lib/classify';
 
 type Place = {
   id: number; name: string; lat: number; lng: number; reel: string | null;
@@ -871,7 +871,12 @@ function HoursLine({ p, big = false }: { p: Place; big?: boolean }) {
   );
 }
 
-function PlaceCard({ p, km, onOpen, onRemove }: { p: Place; km: number | null; onOpen: (id: number) => void; onRemove?: (p: Place) => void }) {
+function PlaceCard({ p, km, onOpen, onRemove, onAdd, added }: {
+  p: Place; km: number | null; onOpen: (id: number) => void;
+  onRemove?: (p: Place) => void;
+  // Curated CravePing place -> add to My Places (starting point).
+  onAdd?: (p: Place) => void; added?: boolean;
+}) {
   return (
     <Pressable onPress={() => onOpen(p.id)} style={styles.card}>
       <PlacePhoto dark={currentTheme === 'dark'} place={p} width={CARD_IMG} height={CARD_IMG} radius={14} />
@@ -884,6 +889,16 @@ function PlaceCard({ p, km, onOpen, onRemove }: { p: Place; km: number | null; o
         <HoursLine p={p} />
         <View style={styles.cardFoot}>
           {p.creatorsChoice ? <CreatorBadge /> : <View />}
+          {!!onAdd && (
+            <Pressable style={[styles.addBtn, added && styles.addBtnOn]} hitSlop={8}
+              disabled={added} onPress={() => onAdd(p)}
+              accessibilityRole="button"
+              accessibilityLabel={added ? `${p.name} is in My Places` : `Add ${p.name} to My Places`}>
+              <Text style={[styles.addBtnText, added && styles.addBtnTextOn]}>
+                {added ? '✓ In My Places' : '＋ Add to My Places'}
+              </Text>
+            </Pressable>
+          )}
           {!!onRemove && (
             <Pressable style={styles.removeBtn} hitSlop={8} onPress={() => onRemove(p)}
               accessibilityRole="button" accessibilityLabel={`Remove ${p.name} from My Places`}>
@@ -1184,7 +1199,8 @@ export default function App() {
 
   // Pins sorted nearest-first when location is known.
   const pinnedPlaces = useMemo(() => {
-    const list = [...PLACES.filter((p) => pins.includes(p.id)), ...userPlaces];
+    // User copy first so dedupe keeps the reel-attached version.
+    const list = dedupePlaces([...userPlaces, ...PLACES.filter((p) => pins.includes(p.id))]);
     if (coords) list.sort((a, b) =>
       distKm(coords.lat, coords.lng, a.lat, a.lng) - distKm(coords.lat, coords.lng, b.lat, b.lng));
     return list;
@@ -1216,6 +1232,7 @@ export default function App() {
     const words = norm(query).split(/\s+/).filter(Boolean);
     let list = [...PLACES, ...userPlaces].filter((p) => {
       if (source === 'mine' && !pins.includes(p.id) && p.id >= 0) return false;
+      if (source === 'curated' && p.id < 0) return false;
       if (source === 'curated' && cityOf(p) !== effectiveCuratedCity) return false;
       if (source === 'mine' && activeMyCity && cityOf(p) !== activeMyCity) return false;
       if (cuisine && !p.cuisines.includes(cuisine)) return false;
@@ -1232,6 +1249,7 @@ export default function App() {
       const hay = norm([p.name, p.area ?? '', p.type ?? '', ...p.cuisines].join(' '));
       return words.every((w) => hay.includes(w));
     });
+    list = dedupePlaces(list);
     if (coords) {
       list = [...list].sort((a, b) =>
         distKm(coords.lat, coords.lng, a.lat, a.lng) - distKm(coords.lat, coords.lng, b.lat, b.lng));
@@ -1736,6 +1754,7 @@ export default function App() {
 
   // Pin one matched candidate with the reel attached; returns the place.
   async function pinCandidate(c: MatchCandidate): Promise<Place> {
+    if (!c.foodOnly) throw new Error(c.nonFoodReason ?? NON_FOOD_POKE);
     const reelUrl = matchedReelUrl
       ?? (shareId ? `https://www.instagram.com/reel/${shareId}/`
         : pasteShareCode ? `https://www.instagram.com/share/${pasteShareCode}` : null);
@@ -1800,7 +1819,8 @@ export default function App() {
     if (!requireLogin() || matchBusy) return;
     const todo = matchPlaces
       .map((p) => p.candidate)
-      .filter((c): c is MatchCandidate => !!c && !pinnedMatchKeys.includes(matchKey(c)));
+      .filter((c): c is MatchCandidate => !!c && c.foodOnly && !pinnedMatchKeys.includes(matchKey(c)));
+    const skippedNonFood = matchPlaces.some((p) => p.candidate && !p.candidate.foodOnly);
     if (!todo.length) return;
     setMatchBusy(true); setMatchMsg('');
     let done = 0;
@@ -1810,10 +1830,21 @@ export default function App() {
         done += 1;
         setPinnedMatchKeys((prev) => [...prev, matchKey(c)]);
       }
-      setMatchMsg(`Pinned ${done} place${done === 1 ? '' : 's'} from this reel ✓`);
+      setMatchMsg(`Pinned ${done} place${done === 1 ? '' : 's'} from this reel ✓`
+        + (skippedNonFood ? ` ${NON_FOOD_POKE}` : ''));
     } catch (e: any) {
       setMatchMsg(e?.message ?? `Pinned ${done} — the rest failed. Try again.`);
     } finally { setMatchBusy(false); }
+  }
+
+  // Add a curated CravePing place to My Places, staying on the list.
+  // Syncs via the same pin sync; removable via Remove in My Places.
+  function addToMyPlaces(p: Place) {
+    if (!requireLogin()) return;
+    if (p.id < 0 || pins.includes(p.id)) return;
+    setPins((prev) => (prev.includes(p.id) ? prev : [...prev, p.id]));
+    if (auth?.backend) syncPinChange(auth.userId, p, true);
+    setStatus(`Added ${p.name} to My Places ✓`);
   }
 
   function togglePinDetail(p: Place) {
@@ -1911,7 +1942,9 @@ export default function App() {
     <Header sub={text} status={status} initial={initial} onAvatar={() => goTab('profile')} theme={theme} onToggleTheme={toggleTheme} />
   );
   const cardFor = (p: Place) => (
-    <PlaceCard key={p.id} p={p} km={kmTo(p)} onOpen={openDetail} />
+    <PlaceCard key={p.id} p={p} km={kmTo(p)} onOpen={openDetail}
+      onAdd={p.id >= 0 ? addToMyPlaces : undefined}
+      added={p.id >= 0 && pins.includes(p.id)} />
   );
   const myCardFor = (p: Place) => (
     <PlaceCard key={p.id} p={p} km={kmTo(p)} onOpen={openDetail} onRemove={confirmRemovePlace} />
@@ -2039,7 +2072,11 @@ export default function App() {
               keyExtractor={(p) => String(p.id)}
               contentContainerStyle={styles.list}
               keyboardShouldPersistTaps="handled"
-              renderItem={({ item }) => <PlaceCard p={item} km={kmTo(item)} onOpen={openDetail} />}
+              renderItem={({ item }) => (
+                <PlaceCard p={item} km={kmTo(item)} onOpen={openDetail}
+                  onAdd={item.id >= 0 ? addToMyPlaces : undefined}
+                  added={item.id >= 0 && pins.includes(item.id)} />
+              )}
               ListEmptyComponent={<Text style={styles.empty}>No places match. Clear filters to see all.</Text>}
               ListFooterComponent={<PhotoAttributionFooter dark={theme === 'dark'} />}
             />
@@ -2171,9 +2208,11 @@ export default function App() {
   }
 
   function renderMap() {
-    const areaDef = MAP_AREAS.find((a) => a.label === mapArea) ?? MAP_AREAS[0];
-    const mapPlaces = results.filter((p) =>
-      p.lat >= areaDef.minLat && p.lat <= areaDef.maxLat && p.lng >= areaDef.minLng && p.lng <= areaDef.maxLng);
+    // Map pins are NOT the Explore list: CravePing places = every
+    // curated place in every city (zoom out and London/Paris/NY show,
+    // not just Kolkata); My Places = everything the user saved.
+    // (Old code clipped pins to the All-Kolkata bounds + one city.)
+    const mapPlaces = dedupePlaces(source === 'curated' ? PLACES : pinnedPlaces);
 
     // Route INSIDE CravePing: ask the route-proxy backend (Google Routes
     // API, traffic-aware) and draw the polyline here. Never opens the
@@ -2416,6 +2455,7 @@ export default function App() {
               title={p.name}
               pinColor={selectedId === p.id ? C.gold : p.creatorsChoice ? C.gold : C.pin}
               opacity={heroMode ? 0.55 : 1}
+              tracksViewChanges={false}
               zIndex={1}
               onPress={() => setSelectedId(p.id)}
             />
@@ -2516,7 +2556,7 @@ export default function App() {
 
             <View style={styles.heroCentre} pointerEvents="box-none">
               <Text style={styles.heroTitle}>Where to?</Text>
-              <View style={styles.heroSubPill}><Text style={styles.heroSub}>Your saved places, on the way.</Text></View>
+              <View style={styles.heroSubPill}><Text style={styles.heroSub} numberOfLines={1} adjustsFontSizeToFit>Type a destination, use it like Google Maps</Text></View>
               {stops.map((stop, i) => (
                 <View key={i} style={[styles.heroSearch, i > 0 && styles.heroSearchNext]}>
                   <View style={styles.stopLetter}><Text style={styles.stopLetterText}>{'ABCD'[i]}</Text></View>
@@ -3008,7 +3048,7 @@ export default function App() {
           ) : (
             <Pressable style={[styles.pinBtn, pinned && styles.pinBtnOn]}
               onPress={() => (pinned ? confirmRemovePlace(p) : togglePinDetail(p))}>
-              <Text style={styles.pinBtnText}>{pinned ? '✓ Pinned · 🗑 Remove' : '📌 Pin for my trip'}</Text>
+              <Text style={styles.pinBtnText}>{pinned ? '✓ In My Places · 🗑 Remove' : '＋ Add to My Places'}</Text>
             </Pressable>
           )}
           <Pressable style={styles.rerouteBtn} onPress={() => rerouteThrough(p)}>
@@ -3080,6 +3120,7 @@ export default function App() {
     if (s.k === 'share') {
       const candidateCard = (c: MatchCandidate, i: number, multi = false) => {
         const alreadyPinned = multi && pinnedMatchKeys.includes(matchKey(c));
+        const nonFood = !c.foodOnly;
         const kmRaw = coords && Number.isFinite(c.lat) && Number.isFinite(c.lng) ? distKm(coords.lat, coords.lng, c.lat, c.lng) : null;
         const km = kmRaw !== null && Number.isFinite(kmRaw) ? kmRaw : null;
         const conf = Number.isFinite(c.confidence) ? Math.round(Math.min(1, Math.max(0, c.confidence)) * 100) : 0;
@@ -3096,14 +3137,18 @@ export default function App() {
                 {conf}% match · {c.why ?? 'possible match'}
                 {km !== null && km <= 100 ? ` · ${fmtDist(km)} away` : ''}
               </Text>
-              <Pressable
-                style={[styles.candPin, (matchBusy || alreadyPinned) && styles.btnOff]}
-                disabled={matchBusy || alreadyPinned}
-                onPress={() => (multi ? confirmMatchPlace(c) : confirmCandidate(c))}
-                accessibilityRole="button"
-                accessibilityLabel={`Pin ${c.name}`}>
-                <Text style={styles.candPinText}>{alreadyPinned ? 'Pinned ✓' : 'Pin this place'}</Text>
-              </Pressable>
+              {nonFood ? (
+                <Text style={styles.nonFoodPoke}>{c.nonFoodReason ?? NON_FOOD_POKE}</Text>
+              ) : (
+                <Pressable
+                  style={[styles.candPin, (matchBusy || alreadyPinned) && styles.btnOff]}
+                  disabled={matchBusy || alreadyPinned}
+                  onPress={() => (multi ? confirmMatchPlace(c) : confirmCandidate(c))}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Pin ${c.name}`}>
+                  <Text style={styles.candPinText}>{alreadyPinned ? 'Pinned ✓' : 'Pin this place'}</Text>
+                </Pressable>
+              )}
             </View>
           </View>
         );
@@ -3169,6 +3214,9 @@ export default function App() {
                 <Text style={styles.matchLabel}>
                   Found {matchPlaces.filter((p) => p.candidate).length} places in this reel
                 </Text>
+                {matchPlaces.some((p) => p.candidate && !p.candidate.foodOnly) && (
+                  <Text style={styles.hint}>{NON_FOOD_POKE}</Text>
+                )}
                 <Pressable
                   style={[styles.btnRedWide, matchBusy && styles.btnOff]}
                   disabled={matchBusy}
@@ -3472,6 +3520,13 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
     backgroundColor: C.raised,
   },
   removeBtnText: { color: C.accent, fontSize: 12, fontWeight: '700' },
+  addBtn: {
+    borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5,
+    borderWidth: 1, borderColor: C.accent,
+  },
+  addBtnOn: { borderColor: C.lineStrong, opacity: 0.75 },
+  addBtnText: { color: C.accent, fontSize: 12, fontWeight: '800' },
+  addBtnTextOn: { color: C.textSub },
   reelLink: { color: C.text, fontSize: 14, fontWeight: '600', flexShrink: 0 },
   reelBtn: {
     backgroundColor: C.accent, borderRadius: 999, paddingVertical: 13, paddingHorizontal: 20,
@@ -3529,6 +3584,7 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   },
   heroSubPill: {
     marginTop: 8, paddingHorizontal: 16, paddingVertical: 7, borderRadius: 999,
+    maxWidth: '100%', alignSelf: 'center',
     backgroundColor: currentTheme === 'dark' ? 'rgba(20,28,42,0.85)' : 'rgba(255,255,255,0.82)',
     shadowColor: '#000', shadowOpacity: 0.14, shadowRadius: 10, shadowOffset: { width: 0, height: 3 },
     elevation: 4,
@@ -3989,6 +4045,7 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
     borderBottomWidth: 3, borderBottomColor: '#8f1d14',
   },
   candPinText: { color: '#ffffff', fontSize: 14, fontWeight: '800' },
+  nonFoodPoke: { color: C.textSub, fontSize: 13, fontWeight: '700', marginTop: 8, lineHeight: 18 },
 
   // Pinned confirmation
   doneWrap: { alignItems: 'center', paddingTop: 28, paddingBottom: 24, gap: 10 },
