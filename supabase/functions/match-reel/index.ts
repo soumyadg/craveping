@@ -275,6 +275,76 @@ export function detectCity(caption: string): string | null {
   return null;
 }
 
+
+// ── Same-name city disambiguation (v10 / build 17) ───────────────────
+// A London reel matched the same-named Paris restaurant: no city in
+// the caption meant GPS was only a weak Places bias and first result
+// won. Evidence is scored explicitly (caption/location/hashtag/
+// mention/postcode/currency/phone), GPS distance ranks next, and a
+// close same-name pair in two cities returns ambiguous:true so the
+// app asks the user to pick. Mirror of lib/classify.ts; keep in sync.
+const COUNTRY_SIGNALS: { city: string; re: RegExp; score: number }[] = [
+  { city: "London", re: /\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/, score: 3 },
+  { city: "London", re: /£|\bGBP\b|\+44[\s-]/, score: 2 },
+  { city: "Paris", re: /\b75\d{3}\b/, score: 3 },
+  { city: "Paris", re: /\+33[\s-]/, score: 2 },
+  { city: "Paris", re: /\b(bonjour|merci|arrondissement|boulangerie|pâtisserie)\b/i, score: 1 },
+  { city: "Stockholm", re: /\+46[\s-]|\bSEK\b|\bkr\b/, score: 2 },
+  { city: "Kolkata", re: /₹|\bINR\b|\+91[\s-]|\b700\d{3}\b/, score: 2 },
+  { city: "Toronto", re: /\+1[\s-]?\(?416\)?|\bCAD\b/, score: 2 },
+];
+
+export function cityEvidenceScores(text: string): Record<string, number> {
+  const raw = text ?? "";
+  const scores: Record<string, number> = {};
+  const add = (city: string, n: number) => {
+    const c = normalizeCity(city) ?? city;
+    scores[c] = (scores[c] ?? 0) + n;
+  };
+  for (const city of KNOWN_CITIES) {
+    const esc = city.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (new RegExp(`(?:📍|location\\s*:)\\s*${esc}\\b`, "i").test(raw)) add(city, 6);
+    if (new RegExp(`\\b(?:in|at|to)\\s+${esc}\\b`, "i").test(raw)) add(city, 4);
+    if (new RegExp(`\\b${esc}\\s+(?:eats|food|guide|itinerary|trip)\\b`, "i").test(raw)) add(city, 4);
+    const compact = city.replace(/\s+/g, "");
+    if (new RegExp(`#${compact}(?:food|eats|foodie|restaurant|cafe)?\\b`, "i").test(raw)) add(city, 3);
+    if (new RegExp(`@[A-Za-z0-9._]*[._]${compact}\\b`, "i").test(raw)) add(city, 3);
+    const plain = raw.match(new RegExp(`\\b${esc}\\b`, "gi"))?.length ?? 0;
+    if (plain) add(city, Math.min(2, plain));
+  }
+  for (const s of COUNTRY_SIGNALS) if (s.re.test(raw)) add(s.city, s.score);
+  return scores;
+}
+
+export function strongestEvidenceCity(
+  text: string,
+): { city: string; score: number; runnerUp: number } | null {
+  const entries = Object.entries(cityEvidenceScores(text))
+    .sort((a, b) => b[1] - a[1]);
+  if (!entries.length || entries[0][1] < 3) return null;
+  return { city: entries[0][0], score: entries[0][1], runnerUp: entries[1]?.[1] ?? 0 };
+}
+
+export function sameNameAmbiguity(
+  candidates: { name: string; city: string | null; confidence: number }[],
+): { ambiguous: boolean; cities: string[] } {
+  const norm = (x: string) => x.toLowerCase().normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+  const sorted = [...candidates].sort((a, b) => b.confidence - a.confidence);
+  if (sorted.length < 2) return { ambiguous: false, cities: [] };
+  const [a, b] = sorted;
+  const sameName = norm(a.name) === norm(b.name)
+    || norm(a.name).startsWith(norm(b.name))
+    || norm(b.name).startsWith(norm(a.name));
+  const cityA = normalizeCity(a.city), cityB = normalizeCity(b.city);
+  if (!sameName || !cityA || !cityB || cityA === cityB) {
+    return { ambiguous: false, cities: [] };
+  }
+  return a.confidence - b.confidence <= 0.12
+    ? { ambiguous: true, cities: [cityA, cityB] }
+    : { ambiguous: false, cities: [] };
+}
+
 const LIST_JUNK = /^(save|follow|comment|share|tag|link|check|watch|read|swipe|part|day|tip|note|ps|bonus|total|price|budget|under|only|just|more|full|details?|address|location|opening|hours?)\b/i;
 
 function cleanListName(raw: string): string | null {
@@ -364,7 +434,7 @@ export function queriesFromCaption(caption: string, hint?: string | null, city?:
   return [...new Map(withCity.map((q) => [q.toLowerCase(), q])).values()].slice(0, 4);
 }
 
-export function parseOgMeta(html: string): { title: string; description: string } {
+export function parseOgMeta(html: string): { title: string; description: string; image: string } {
   const grab = (prop: string) => {
     const m = html.match(new RegExp(
       `<meta[^>]+(?:property|name)=["']${prop}["'][^>]+content=["']([^"']*)["']`, "i",
@@ -373,7 +443,8 @@ export function parseOgMeta(html: string): { title: string; description: string 
     ));
     return m ? decodeEntities(m[1]) : "";
   };
-  return { title: grab("og:title"), description: grab("og:description") };
+  return { title: grab("og:title"), description: grab("og:description"),
+    image: grab("og:image") };
 }
 
 function decodeEntities(s: string): string {
@@ -405,6 +476,55 @@ export function parseEmbedCaption(html: string): string {
     return twice.trim().slice(0, 4000);
   } catch {
     return "";
+  }
+}
+
+// Instagram-served preview image (og:image) for automatic on-device
+// OCR in the app when the caption names no place. The image itself
+// is never downloaded, stored or hosted by this function — only its
+// URL is returned, host-allowlisted to Instagram's CDN, and the app
+// OCRs it transiently on the phone and discards it. The reel video
+// is never touched. oEmbed thumbnail_url was removed by Meta in
+// Nov 2025, so og:image is the only preview route and it is often
+// login-walled/absent — then caption signals/manual/screenshot
+// fallback carry it.
+export function safeThumbnailUrl(raw: string): string | null {
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== "https:") return null;
+    if (!/(^|\.)(cdninstagram\.com|fbcdn\.net)$/.test(u.hostname)) return null;
+    return u.toString();
+  } catch { return null; }
+}
+
+async function fetchMetadata(
+  reelUrl: string,
+): Promise<{ caption: string; thumbnailUrl: string | null }> {
+  const { caption, thumbnailUrl } = await fetchMetadata(reelUrl);
+  // Caption already rich: no preview needed. Weak/absent caption:
+  // try the public page og:image for automatic thumbnail OCR.
+  if (caption.length >= 200) return { caption, thumbnailUrl: null };
+  try {
+    const r = await fetch(reelUrl, {
+      headers: {
+        "User-Agent":
+          "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+        "Accept-Language": "en",
+      },
+      signal: AbortSignal.timeout(6000),
+    });
+    if (!r.ok) return { caption, thumbnailUrl: null };
+    const html = (await r.text()).slice(0, 400_000);
+    const og = parseOgMeta(html);
+    const thumb = safeThumbnailUrl(og.image);
+    if (caption) return { caption, thumbnailUrl: thumb };
+    const quoted = og.description.match(/:\s*["“]([\s\S]+)["”]\s*$/);
+    return {
+      caption: (quoted ? quoted[1] : og.description || og.title).trim(),
+      thumbnailUrl: thumb,
+    };
+  } catch {
+    return { caption, thumbnailUrl: null };
   }
 }
 
@@ -692,7 +812,7 @@ async function placesSearch(
     body: JSON.stringify({
       textQuery: query,
       languageCode: language,
-      pageSize: 5,
+      pageSize: 8,
       ...(bias
         ? { locationBias: { circle: { center: bias, radius: 50000 } } }
         : {}),
@@ -760,6 +880,8 @@ function scoreCandidate(
   caption: string,
   city?: string | null,
   centre?: { latitude: number; longitude: number } | null,
+  extra?: { evidence?: Record<string, number>;
+    gps?: { latitude: number; longitude: number } | null },
 ): { confidence: number; why: string } {
   let score = 0.42 - queryRank * 0.06;
   const candTokens = nameTokens(c.name);
@@ -778,6 +900,19 @@ function scoreCandidate(
     if (km > 60) score -= 0.35;
     else if (km > 25) score -= 0.08;
   }
+  // Caption evidence for this candidate's city beats GPS; GPS
+  // distance ranks same-name candidates when the caption is silent
+  // (London GPS must not lose to a same-named Paris place).
+  const candCity = normalizeCity(c.city);
+  if (candCity && extra?.evidence?.[candCity]) {
+    score += Math.min(0.45, extra.evidence[candCity] * 0.05);
+  }
+  if (!city && extra?.gps) {
+    const km = haversineKm(extra.gps, { latitude: c.lat, longitude: c.lng });
+    if (km <= 60) score += 0.15;
+    else if (km > 300) score -= 0.2;
+    else if (km > 150) score -= 0.08;
+  }
   const confidence = Math.max(0.05, Math.min(0.97, score));
   const why = hits === candTokens.length && hits > 0
     ? "Name matches the reel text"
@@ -791,7 +926,7 @@ async function candidatesForQueries(
   queries: string[],
   caption: string,
   bias: { latitude: number; longitude: number } | null,
-  opts?: { city?: string | null; centre?: { latitude: number; longitude: number } | null; enforceCity?: boolean; language?: string },
+  opts?: { city?: string | null; centre?: { latitude: number; longitude: number } | null; enforceCity?: boolean; language?: string; evidence?: Record<string, number>; gps?: { latitude: number; longitude: number } | null },
 ): Promise<Candidate[]> {
   const byId = new Map<string, Candidate>();
   for (let rank = 0; rank < queries.length; rank++) {
@@ -811,7 +946,7 @@ async function candidatesForQueries(
         if (!overlap) return;
       } // accountants etc.: never shown
       const key = candidateDedupeKey(c);
-      const { confidence, why } = scoreCandidate(c, queries[rank], rank, caption, opts?.city, opts?.centre);
+      const { confidence, why } = scoreCandidate(c, queries[rank], rank, caption, opts?.city, opts?.centre, { evidence: opts?.evidence, gps: opts?.gps });
       const adjusted = Math.max(0.05, confidence - i * 0.03);
       const existing = byId.get(key);
       if (!existing || adjusted > existing.confidence) {
@@ -821,7 +956,13 @@ async function candidatesForQueries(
         });
       }
     });
-    if ([...byId.values()].some((c) => c.confidence >= 0.85)) break;
+    // Early exit only when the winner is city-settled: a detected
+    // caption city, or a top candidate near the user's GPS. A far
+    // high scorer with no caption city may be the wrong-city twin —
+    // keep searching so the near same-name place can surface.
+    const top = [...byId.values()].sort((a, b) => b.confidence - a.confidence)[0];
+    if (top && top.confidence >= 0.85 && (opts?.city || !opts?.gps
+      || haversineKm(opts.gps, { latitude: top.lat, longitude: top.lng }) <= 60)) break;
   }
   // Confidence floor: below this it is junk — not-found/manual beats
   // showing a wrong place.
@@ -941,9 +1082,11 @@ async function handle(req: Request): Promise<Response> {
         : `${query} ${manualCity}`],
       query,
       centre ?? (manualCity ? null : userBias),
-      { city: manualCity, centre, enforceCity: !!manualCity, language },
+      { city: manualCity, centre, enforceCity: !!manualCity, language,
+        evidence: cityEvidenceScores(query), gps: userBias },
     );
-    return json({ candidates });
+    const amb = sameNameAmbiguity(candidates);
+    return json({ candidates, ambiguous: amb.ambiguous, ambiguousCities: amb.cities });
   }
 
   const reelId = await resolveReelId(String(body.reelUrl ?? ""));
@@ -956,13 +1099,20 @@ async function handle(req: Request): Promise<Response> {
   const reelUrl = canonicalReelUrl(reelId);
   const hint = typeof body.hint === "string" ? body.hint.trim() : "";
 
-  const caption = await fetchCaption(reelUrl);
+  const { caption, thumbnailUrl } = await fetchMetadata(reelUrl);
   // The caption's city wins over the user's location: a Rome round-up
   // shared from Stockholm must search Rome, never append the user's
   // city — and never the last-added place's city.
   // A pasted comment in the hint field counts as extra caption text:
   // places are often only named in comments, which we cannot fetch.
-  const detectedCity = detectCity(caption) ?? (hint ? detectCity(hint) : null);
+  const evidenceText = hint ? `${caption}\n${hint}` : caption;
+  const evidence = cityEvidenceScores(evidenceText);
+  const strong = strongestEvidenceCity(evidenceText);
+  // Strong evidence (📍/hashtag/mention/postcode) beats earliest
+  // mention; a Paris comparison line must not steal a London reel.
+  const detectedCity = (strong && strong.score - strong.runnerUp >= 2
+    ? strong.city : null)
+    ?? detectCity(caption) ?? (hint ? detectCity(hint) : null);
   const city = detectedCity;
   // Never bias by user GPS when the reel names a city: centre on
   // that city, or no bias at all if it cannot be geocoded.
@@ -984,19 +1134,31 @@ async function handle(req: Request): Promise<Response> {
       city,
       queries: listNames.map((n) => (city ? `${n} ${city}` : n)),
       places,
+      thumbnailUrl,
       candidates: dedupeCandidates(places.map((p) => p.candidate).filter(Boolean) as Candidate[]),
     });
   }
 
   const queries = queriesFromCaption(
-    hint ? `${caption}\n${hint}` : caption,
+    evidenceText,
     hint && hint.length <= 80 ? hint : null,
     city,
   );
+  // No caption city: also search the name in the user's GPS city so
+  // the local same-name place is in the running at all. gpsCity is
+  // derived from current GPS by the app — never a previous place.
+  const gpsCity = !detectedCity && typeof body.gpsCity === "string" && body.gpsCity.trim()
+    ? normalizeCity(body.gpsCity.trim()) : null;
+  if (gpsCity && queries.length
+    && !queries[0].toLowerCase().includes(gpsCity.toLowerCase())) {
+    queries.splice(1, 0, `${queries[0]} ${gpsCity}`);
+  }
   const candidates = queries.length
-    ? await candidatesForQueries(queries, hint ? `${caption}\n${hint}` : caption, bias,
-        { city, centre, enforceCity: !!detectedCity, language })
+    ? await candidatesForQueries(queries, evidenceText, bias,
+        { city, centre, enforceCity: !!detectedCity, language,
+          evidence, gps: userBias })
     : [];
+  const amb = sameNameAmbiguity(candidates);
 
   return json({
     reelId,
@@ -1007,6 +1169,9 @@ async function handle(req: Request): Promise<Response> {
     queries,
     places: [],
     candidates,
+    ambiguous: amb.ambiguous,
+    ambiguousCities: amb.cities,
+    thumbnailUrl,
   });
 }
 

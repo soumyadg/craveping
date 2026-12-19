@@ -356,6 +356,12 @@ export type ReelMatchResult = {
   // Round-up reels: every listed place, candidate null when unmatched.
   places: ReelMatchPlace[];
   candidates: MatchCandidate[];
+  // Same name in two cities, close scores: user must pick (build 17).
+  ambiguous: boolean;
+  ambiguousCities: string[];
+  // Instagram preview image URL for automatic on-device OCR when
+  // the caption names no place; null when login-walled/absent.
+  thumbnailUrl: string | null;
 };
 
 const MATCH_REEL_URL = (
@@ -422,6 +428,9 @@ export async function matchReel(input: {
   // (build 14: Rome pin -> Sweden reel matched as Rome).
   lat?: number;
   lng?: number;
+  // City nearest current GPS (same-name tiebreak only; never a
+  // previous place's city).
+  gpsCity?: string;
 }): Promise<ReelMatchResult> {
   const data = await matchReelCall({ ...input });
   return {
@@ -450,6 +459,10 @@ export async function matchReel(input: {
         });
     })(),
     candidates: normalizeCandidates(data?.candidates, typeof data?.sourceText === 'string' ? data.sourceText : null),
+    ambiguous: Boolean(data?.ambiguous),
+    ambiguousCities: Array.isArray(data?.ambiguousCities)
+      ? data.ambiguousCities.filter((c: any) => typeof c === 'string') : [],
+    thumbnailUrl: typeof data?.thumbnailUrl === 'string' ? data.thumbnailUrl : null,
   };
 }
 

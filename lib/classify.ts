@@ -483,3 +483,140 @@ export function mergePlaceReels<T extends PlaceLike>(list: T[]): T[] {
   }
   return out;
 }
+
+// ── Same-name city disambiguation (build 17) ─────────────────────────
+// A London reel matched the same-named Paris restaurant: with no city
+// in the caption, GPS was only a weak Places bias and the first
+// result won. City evidence is now scored explicitly — caption /
+// location / hashtag / mention / postcode / currency / phone signals
+// first, then the user's GPS city — and a same-name pair in two
+// cities with close scores is flagged ambiguous so the user picks,
+// never silently pinned to the wrong city. Mirrored in
+// supabase/functions/match-reel/index.ts; keep in sync.
+
+export const EVIDENCE_CITIES = [
+  'London', 'Paris', 'Rome', 'Milan', 'Florence', 'Venice', 'Naples',
+  'Kolkata', 'Mumbai', 'Delhi', 'New Delhi', 'Bengaluru', 'Chennai',
+  'Hyderabad', 'Pune', 'Jaipur', 'New York', 'Los Angeles',
+  'San Francisco', 'Toronto', 'Stockholm', 'Barcelona', 'Madrid',
+  'Lisbon', 'Amsterdam', 'Berlin', 'Munich', 'Vienna', 'Prague',
+  'Budapest', 'Athens', 'Istanbul', 'Dubai', 'Singapore', 'Bangkok',
+  'Tokyo', 'Osaka', 'Kyoto', 'Seoul', 'Hong Kong', 'Sydney',
+  'Melbourne', 'Chicago', 'Boston', 'Seattle', 'Austin', 'Miami',
+  'Copenhagen', 'Oslo', 'Helsinki', 'Dublin', 'Edinburgh', 'Manchester',
+  'Gothenburg', 'Malmö', 'Uppsala', 'Warsaw', 'Birmingham', 'Cardiff',
+  'Bristol', 'Leeds', 'Glasgow', 'Vancouver', 'Montreal', 'Zurich',
+  'Brussels', 'Hamburg', 'Valencia', 'Seville', 'Porto', 'Auckland',
+  'Cape Town', 'Mexico City',
+];
+
+// Country-level signals that break a same-name tie when the caption
+// names no city: postcode shape, currency, phone code, language words.
+const COUNTRY_SIGNALS: { city: string; re: RegExp; score: number }[] = [
+  // UK postcode (SW1A 1AA / E1 6AN) + £ + +44 -> London-weighted only
+  // as a tiebreak; explicit city evidence always beats these.
+  { city: 'London', re: /\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/, score: 3 },
+  { city: 'London', re: /£|\bGBP\b|\+44[\s-]/, score: 2 },
+  { city: 'Paris', re: /\b75\d{3}\b/, score: 3 },
+  { city: 'Paris', re: /\+33[\s-]/, score: 2 },
+  { city: 'Paris', re: /\b(bonjour|merci|arrondissement|boulangerie|pâtisserie)\b/i, score: 1 },
+  { city: 'Stockholm', re: /\+46[\s-]|\bSEK\b|\bkr\b/, score: 2 },
+  { city: 'Kolkata', re: /₹|\bINR\b|\+91[\s-]|\b700\d{3}\b/, score: 2 },
+  { city: 'Toronto', re: /\+1[\s-]?\(?416\)?|\bCAD\b/, score: 2 },
+];
+
+export function cityEvidenceScores(text: string): Record<string, number> {
+  const raw = text ?? '';
+  const scores: Record<string, number> = {};
+  const add = (city: string, n: number) => {
+    const c = normalizeCity(city) ?? city;
+    scores[c] = (scores[c] ?? 0) + n;
+  };
+  for (const city of EVIDENCE_CITIES) {
+    const esc = city.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    // 📍 City / Location: City — strongest.
+    if (new RegExp(`(?:📍|location\\s*:)\\s*${esc}\\b`, 'i').test(raw)) add(city, 6);
+    // "in London", "best food in London", "London eats/guide".
+    if (new RegExp(`\\b(?:in|at|to)\\s+${esc}\\b`, 'i').test(raw)) add(city, 4);
+    if (new RegExp(`\\b${esc}\\s+(?:eats|food|guide|itinerary|trip)\\b`, 'i').test(raw)) add(city, 4);
+    // Hashtags: #londonfood #pariseats #london
+    const compact = city.replace(/\s+/g, '');
+    if (new RegExp(`#${compact}(?:food|eats|foodie|restaurant|cafe)?\\b`, 'i').test(raw)) add(city, 3);
+    // Mentions carrying the city: @place.london @placeparis
+    if (new RegExp(`@[A-Za-z0-9._]*[._]${compact}\\b`, 'i').test(raw)) add(city, 3);
+    // Plain mentions, capped so repetition can't swamp a 📍.
+    const plain = raw.match(new RegExp(`\\b${esc}\\b`, 'gi'))?.length ?? 0;
+    if (plain) add(city, Math.min(2, plain));
+  }
+  for (const s of COUNTRY_SIGNALS) if (s.re.test(raw)) add(s.city, s.score);
+  return scores;
+}
+
+export function strongestEvidenceCity(
+  text: string,
+): { city: string; score: number; runnerUp: number } | null {
+  const entries = Object.entries(cityEvidenceScores(text))
+    .sort((a, b) => b[1] - a[1]);
+  if (!entries.length || entries[0][1] < 3) return null;
+  return { city: entries[0][0], score: entries[0][1], runnerUp: entries[1]?.[1] ?? 0 };
+}
+
+export type CityCandidateLike = {
+  name: string; city: string | null; confidence: number;
+  lat?: number; lng?: number;
+};
+
+const normName = (s: string) => s.toLowerCase().normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+// Same (or near-same) name in two different cities, scores close:
+// the user must pick. A clear winner is not ambiguous.
+export function sameNameAmbiguity<T extends CityCandidateLike>(
+  candidates: T[],
+): { ambiguous: boolean; cities: string[] } {
+  const sorted = [...candidates].sort((a, b) => b.confidence - a.confidence);
+  if (sorted.length < 2) return { ambiguous: false, cities: [] };
+  const [a, b] = sorted;
+  const sameName = normName(a.name) === normName(b.name)
+    || normName(a.name).startsWith(normName(b.name))
+    || normName(b.name).startsWith(normName(a.name));
+  const cityA = normalizeCity(a.city), cityB = normalizeCity(b.city);
+  if (!sameName || !cityA || !cityB || cityA === cityB) {
+    return { ambiguous: false, cities: [] };
+  }
+  const close = a.confidence - b.confidence <= 0.12;
+  return close
+    ? { ambiguous: true, cities: [cityA, cityB] }
+    : { ambiguous: false, cities: [] };
+}
+
+// Rank same-name candidates: caption evidence for the candidate's
+// city first, then distance to the user's GPS. Pure, for tests; the
+// backend applies the same weights inside its confidence score.
+export function rankByCityEvidence<T extends CityCandidateLike & { lat: number; lng: number }>(
+  candidates: T[],
+  opts: { evidence?: Record<string, number>; gps?: { lat: number; lng: number } | null },
+): T[] {
+  const km = (c: T) => {
+    if (!opts.gps) return Infinity;
+    const R = 6371, rad = Math.PI / 180;
+    const dLat = (c.lat - opts.gps.lat) * rad;
+    const dLng = (c.lng - opts.gps.lng) * rad;
+    const h = Math.sin(dLat / 2) ** 2
+      + Math.cos(opts.gps.lat * rad) * Math.cos(c.lat * rad) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  };
+  const score = (c: T) => {
+    const city = normalizeCity(c.city);
+    let s = c.confidence;
+    if (city && opts.evidence?.[city]) s += Math.min(0.45, opts.evidence[city] * 0.05);
+    const d = km(c);
+    const ev = city ? (opts.evidence?.[city] ?? 0) : 0;
+    if (d <= 60) s += 0.15;
+    else if (ev >= 3) { /* caption city wins over GPS distance */ }
+    else if (d > 300) s -= 0.2;
+    else if (d > 150) s -= 0.08;
+    return s;
+  };
+  return [...candidates].sort((a, b) => score(b) - score(a));
+}

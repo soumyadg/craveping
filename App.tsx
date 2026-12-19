@@ -32,7 +32,10 @@ import {
   removeUserPin, signInWithEmail, signInWithProviderToken, supabase, supabaseConfigured, syncPinChange,
 } from './lib/backend';
 import type { MatchCandidate, ReelMatchPlace } from './lib/backend';
-import { cityFromAddress, dedupePlaces, mergePlaceReels, normalizeCity, placeDedupeKey, resolvePlaceCity, savedStateFor, NON_FOOD_POKE } from './lib/classify';
+import { cityFromAddress, dedupePlaces, mergePlaceReels, normalizeCity, placeDedupeKey, resolvePlaceCity, sameNameAmbiguity, savedStateFor, NON_FOOD_POKE } from './lib/classify';
+import { ocrLinesToHint, screenshotPayload } from './lib/ocr';
+let OcrModule: any = null;
+try { OcrModule = require('./modules/craveping-ocr/src'); } catch { OcrModule = null; }
 import {
   acceptGpsFix, allCitiesRegion, displayKm, distKm, nearMePlaces, nearestCity,
   nearestPins, orderedCities, routeOriginFromGps, shouldRearmGeofences,
@@ -285,8 +288,6 @@ const RADIUS_KEY = 'craveping.alertRadius.v1';
 const ALERTS_KEY = 'craveping.alerts.v1';
 const ARMED_KEY = 'craveping.armedPlaces.v1';
 
-// Canonical food types, in chip order (see lib/classify.ts).
-const CUISINES = ['Bakery/Desserts','Bars/Cocktails','Bengali','Cafe/Coffee','Chinese','Continental','Greek/Mediterranean','Indo-Chinese','Italian','Japanese','Korean','Mughlai','North Indian','South Indian','Street Food','Thai'];
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'map', label: 'Map' },
   { key: 'explore', label: 'Explore' },
@@ -1208,7 +1209,6 @@ export default function App() {
   const [sub, setSub] = useState<Sub | null>(null);
   const [query, setQuery] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
-  const [cuisine, setCuisine] = useState<string | null>(null);
   const [area, setArea] = useState<string | null>(null);
   const [creatorsOnly, setCreatorsOnly] = useState(false);
   const [hasReel, setHasReel] = useState(false);
@@ -1239,6 +1239,7 @@ export default function App() {
   const [matchBusy, setMatchBusy] = useState(false);
   const [matchMsg, setMatchMsg] = useState('');
   const [candidates, setCandidates] = useState<MatchCandidate[]>([]);
+  const [matchAmbiguous, setMatchAmbiguous] = useState<string[]>([]);
   // Round-up reel: every listed place + which are already pinned.
   const [matchPlaces, setMatchPlaces] = useState<ReelMatchPlace[]>([]);
   const [pinnedMatchKeys, setPinnedMatchKeys] = useState<string[]>([]);
@@ -1378,7 +1379,6 @@ export default function App() {
       if (source === 'curated' && p.id < 0) return false;
       if (source === 'curated' && effectiveCuratedCity && cityOf(p) !== effectiveCuratedCity) return false;
       if (source === 'mine' && activeMyCity && cityOf(p) !== activeMyCity) return false;
-      if (cuisine && !p.cuisines.includes(cuisine)) return false;
       if (area && (source === 'curated' ? effectiveCuratedCity : activeMyCity) === 'Kolkata') {
         const z = MAP_AREAS.find((a) => a.label === area);
         if (z && (p.lat < z.minLat || p.lat > z.maxLat || p.lng < z.minLng || p.lng > z.maxLng)) return false;
@@ -1397,7 +1397,7 @@ export default function App() {
       ? distKm(coords.lat, coords.lng, a.lat, a.lng) - distKm(coords.lat, coords.lng, b.lat, b.lng)
       : cityOf(a).localeCompare(cityOf(b)) || a.name.localeCompare(b.name)));
     return list;
-  }, [query, cuisine, area, creatorsOnly, hasReel, openNowOnly, hoursById, coords, source, pins, activeMyCity, effectiveCuratedCity, userPlaces]);
+  }, [query, area, creatorsOnly, hasReel, openNowOnly, hoursById, coords, source, pins, activeMyCity, effectiveCuratedCity, userPlaces]);
 
   // Display-only guard: don't print a five-figure km on a card for a
   // place on another continent. The GPS itself is always accepted.
@@ -1440,17 +1440,38 @@ export default function App() {
   // pick it up on launch and whenever the app comes to the foreground,
   // then feed it into the same match flow as a pasted link.
   useEffect(() => {
-    const takeShared = () => {
-      let payloads: { value?: string }[] = [];
+    const takeShared = async () => {
+      let payloads: { value?: string; shareType?: string; mimeType?: string }[] = [];
       try { payloads = getSharedPayloads() ?? []; } catch { return; }
       if (!payloads.length) return;
       const url = payloads.map((p) => (p.value ? instagramUrlIn(p.value) : null)).find(Boolean) ?? null;
+      // Screenshot share (caption-less reel frame): OCR on-device
+      // BEFORE clearing payloads — clear deletes the shared file.
+      // The image never leaves the phone.
+      const shot = screenshotPayload(payloads);
+      let ocrHint = '';
+      if (shot && OcrModule?.recognizeScreenshotText) {
+        try {
+          const lines = await OcrModule.recognizeScreenshotText(shot, deviceLocale());
+          ocrHint = ocrLinesToHint(lines);
+        } catch { ocrHint = ''; }
+      }
       try { clearSharedPayloads(); } catch { /* already cleared */ }
       setCandidates([]); setMatchPlaces([]); setPinnedMatchKeys([]); setMatchedReelUrl(null); setManualMode(false);
+      setMatchAmbiguous([]);
       setReelHint(''); setManualQuery(''); setMatchCity(null);
       setTab('pins'); setSub({ k: 'share' });
+      if (ocrHint) setReelHint(ocrHint);
       if (url) {
-        setPaste(url); setMatchMsg(''); setPendingSharedUrl(url);
+        setPaste(url);
+        setMatchMsg(ocrHint ? `Read from your screenshot: ${ocrHint}` : '');
+        setPendingSharedUrl(url);
+      } else if (ocrHint) {
+        setManualQuery(ocrHint.split(' · ')[0]);
+        setManualMode(true);
+        setMatchMsg(`Read from your screenshot: ${ocrHint}. Paste the reel link too, or search this name.`);
+      } else if (shot) {
+        setMatchMsg('Could not read a place name in that screenshot. Try a frame where the name is big and clear.');
       } else {
         setMatchMsg('That share had no Instagram link. Paste a reel link here instead.');
       }
@@ -1973,8 +1994,10 @@ export default function App() {
         reelUrl: paste.trim(),
         hint: reelHint.trim() || undefined,
         lat: coords?.lat, lng: coords?.lng,
+        gpsCity: gpsCity ?? undefined,
         language: deviceLocale(),
       });
+      setMatchAmbiguous(r.ambiguous ? r.ambiguousCities : []);
       setMatchedReelUrl(r.reelUrl);
       setMatchCity(r.city);
       if (r.places.length > 1) {
@@ -1988,6 +2011,32 @@ export default function App() {
         if (!found) setManualMode(true);
       } else {
         setCandidates(r.candidates);
+      }
+      // Automatic, zero extra taps: caption named no place but
+      // Instagram served a preview image — OCR it on-device
+      // (transient, discarded) and re-match with the read text.
+      if (!r.candidates.length && r.places.length <= 1 && r.thumbnailUrl
+        && OcrModule?.recognizeScreenshotText) {
+        try {
+          const lines = await OcrModule.recognizeScreenshotText(r.thumbnailUrl, deviceLocale());
+          const ocrHint = ocrLinesToHint(lines);
+          if (ocrHint) {
+            const r2 = await matchReel({
+              reelUrl: paste.trim(),
+              hint: [reelHint.trim(), ocrHint].filter(Boolean).join(' · '),
+              lat: coords?.lat, lng: coords?.lng,
+              gpsCity: gpsCity ?? undefined,
+              language: deviceLocale(),
+            });
+            if (r2.candidates.length || r2.places.length > 1) {
+              setMatchAmbiguous(r2.ambiguous ? r2.ambiguousCities : []);
+              if (r2.places.length > 1) setMatchPlaces(r2.places);
+              else setCandidates(r2.candidates);
+              setMatchMsg(`Read from the reel preview: ${ocrHint}`);
+              return;
+            }
+          }
+        } catch { /* preview OCR is best-effort; fall through */ }
       }
       if (!r.candidates.length && r.places.length <= 1) {
         setMatchMsg(r.metadataFound
@@ -2017,6 +2066,8 @@ export default function App() {
         language: deviceLocale(),
       });
       setCandidates(found);
+      const amb = sameNameAmbiguity(found);
+      setMatchAmbiguous(amb.ambiguous ? amb.cities : []);
       if (!found.length) setMatchMsg('No places found — try the name plus its area or city.');
     } catch (e: any) {
       setMatchMsg(e?.message ?? 'Search failed. Is match-reel deployed in Supabase?');
@@ -2234,7 +2285,6 @@ export default function App() {
   }
 
   function clearFilters() {
-    setCuisine(null);
     setArea(null);
     setCreatorsOnly(false);
     setHasReel(false);
@@ -2312,13 +2362,6 @@ export default function App() {
         <View style={styles.pad}>{sourceToggle(false, false)}</View>
         {menuOpen ? (
           <ScrollView contentContainerStyle={[styles.scrollPad, styles.pad]} showsVerticalScrollIndicator={false}>
-            <Text style={styles.sectionLabel}>Cuisine</Text>
-            <View style={styles.wrapRow}>
-              <Chip label="All" on={!cuisine} onPress={() => setCuisine(null)} />
-              {CUISINES.map((c) => (
-                <Chip key={c} label={c} on={cuisine === c} onPress={() => setCuisine(cuisine === c ? null : c)} />
-              ))}
-            </View>
             {(source === 'curated' ? effectiveCuratedCity : activeMyCity) === 'Kolkata' && (<>
             <Text style={styles.sectionLabel}>Area</Text>
             <View style={styles.wrapRow}>
@@ -2361,12 +2404,6 @@ export default function App() {
                     if (first) mapRef.current?.animateCamera(
                       { center: { latitude: first.lat, longitude: first.lng }, zoom: 11 }, { duration: 600 });
                   }} />
-              ))}
-            </ScrollView>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.quickScroll} contentContainerStyle={styles.quickRow}>
-              <Chip label="All" on={!cuisine} onPress={() => setCuisine(null)} />
-              {CUISINES.map((c) => (
-                <Chip key={c} label={c} on={cuisine === c} onPress={() => setCuisine(cuisine === c ? null : c)} />
               ))}
             </ScrollView>
             <CountRow left={`${results.length} places`} right={coords ? 'Nearest first' : undefined} />
@@ -3725,6 +3762,9 @@ export default function App() {
             />
             <View style={styles.flex}>
               <Text style={styles.candName}>{c.name}</Text>
+              {!!(c.city || c.country) && (
+                <Text style={styles.candMeta}>{[c.city, c.country].filter(Boolean).join(' · ')}</Text>
+              )}
               {!!c.address && <Text style={styles.candAddr} numberOfLines={2}>{c.address}</Text>}
               <Text style={styles.candMeta}>
                 {conf}% match · {c.why ?? 'possible match'}
@@ -3886,12 +3926,20 @@ export default function App() {
             {candidates.length > 0 && (
               <>
                 <Text style={styles.matchLabel}>Is it one of these?</Text>
+                {matchAmbiguous.length >= 2 && (
+                  <Text style={styles.hint}>
+                    {`Same name in ${matchAmbiguous.join(' and ')} — check the city and address, then pin the right one.`}
+                  </Text>
+                )}
                 {candidates.map((c, i) => candidateCard(c, i))}
               </>
             )}
             {!!(shareId || pasteShareCode) && !shareMatch && (manualMode || candidates.length > 0 || matchPlaces.length > 0) && (
               <>
                 <Text style={styles.matchLabel}>None of these? Search manually</Text>
+                <Text style={styles.hint}>
+                  Last resort: screenshot the frame with the name and share that screenshot to CravePing.
+                </Text>
                 <View style={styles.pasteCard}>
                   <TextInput
                     style={styles.pasteInput}
