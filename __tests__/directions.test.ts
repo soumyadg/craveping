@@ -111,3 +111,23 @@ test('Intro/splash: Powered by Axiomar Capital, no hyperlink (build 18)', () => 
   // Only the Profile instance links out.
   assert.equal((app.match(/AxiomarCapital\.com/g) || []).length, 1);
 });
+
+test('no Add stop UI anywhere (build 19); reroute multi-stop kept', () => {
+  const app = readFileSync('App.tsx', 'utf8');
+  assert.ok(!app.includes('+ Add stop'));
+  assert.ok(!app.includes('addStop'));
+  // Internal via-stop reroute still builds multi-stop routes.
+  assert.ok(app.includes('rerouteThrough'));
+  assert.ok(app.includes('removeStop'));
+});
+
+test('Near me/Alerts under search bar, no blue A circle (build 19)', () => {
+  const app = readFileSync('App.tsx', 'utf8');
+  assert.ok(!app.includes('heroQuickTop'));
+  assert.ok(app.includes('styles.heroQuickRow'));
+  assert.ok(app.includes('styles.mapQuickRow'));
+  // Pills hidden while keyboard open so autocomplete stays clean.
+  assert.ok(app.includes('{!keyboardH && (\n                <View style={styles.heroQuickRow}>'));
+  // Letter circle only for via-stops, never the first search bar.
+  assert.equal(app.split("{i > 0 && <View style={styles.stopLetter}>").length - 1, 2);
+});

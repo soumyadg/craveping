@@ -2789,7 +2789,6 @@ export default function App() {
     const setStop = (i: number, v: StopInput) =>
       setStops((prev) => prev.map((t, j) => (j === i ? v : t)));
     const stopText = (t: StopInput) => (typeof t === 'string' ? t : t.name);
-    const addStop = () => setStops((prev) => (prev.length < 4 ? [...prev, ''] : prev));
     // ✕ clears the last search: text, suggestions and any route from it.
     const clearSearch = (i: number) => {
       setStop(i, '');
@@ -3164,21 +3163,6 @@ export default function App() {
               </View>
             </View>
 
-            <View style={styles.heroQuickTop} pointerEvents="box-none">
-              <Pressable style={({ pressed }) => [styles.glassBtnSmall, pressed && styles.glassBtnPressed]}
-                onPress={() => setSub({ k: 'nearest' })} hitSlop={8}
-                accessibilityRole="button" accessibilityLabel="Near me">
-                <Text style={styles.glassBtnSmallText}>◎ Near me</Text>
-              </Pressable>
-              <Pressable style={({ pressed }) => [styles.glassBtnSmall, alertsOn && styles.glassBtnOn, pressed && styles.glassBtnPressed]}
-                onPress={toggleAlerts} hitSlop={8}
-                accessibilityRole="button" accessibilityLabel={`Alerts ${alertsOn ? 'on' : 'off'}`}>
-                <Text style={[styles.glassBtnSmallText, alertsOn && styles.glassBtnTextOn]}>
-                  {alertsOn ? '● Alerts: on' : '○ Alerts: off'}
-                </Text>
-              </Pressable>
-            </View>
-
             <View
               style={[styles.heroCentre, keyboardH ? { top: '4%' } : null]}
               pointerEvents={keyboardH ? 'auto' : 'box-none'}>
@@ -3188,7 +3172,7 @@ export default function App() {
               )}
               {stops.map((stop, i) => (
                 <View key={i} style={[styles.heroSearch, i > 0 && styles.heroSearchNext]}>
-                  <View style={styles.stopLetter}><Text style={styles.stopLetterText}>{'ABCD'[i]}</Text></View>
+                  {i > 0 && <View style={styles.stopLetter}><Text style={styles.stopLetterText}>{'ABCD'[i]}</Text></View>}
                   <TextInput
                     style={styles.heroInput}
                     value={stopText(stop)}
@@ -3223,13 +3207,23 @@ export default function App() {
                   )}
                 </View>
               ))}
-              {suggestionList(suggestions?.stop ?? -1, keyboardH ? SCREEN_H * 0.04 + 150 : SCREEN_H * 0.25 + 210)}
-              {stops.length < 4 && !keyboardH && (
-                <Pressable style={styles.addStopBtn} onPress={addStop}
-                  accessibilityRole="button" accessibilityLabel="Add a stop">
-                  <Text style={styles.addStopText}>+ Add stop</Text>
-                </Pressable>
+              {!keyboardH && (
+                <View style={styles.heroQuickRow}>
+                  <Pressable style={({ pressed }) => [styles.glassBtnSmall, pressed && styles.glassBtnPressed]}
+                    onPress={() => setSub({ k: 'nearest' })} hitSlop={8}
+                    accessibilityRole="button" accessibilityLabel="Near me">
+                    <Text style={styles.glassBtnSmallText}>◎ Near me</Text>
+                  </Pressable>
+                  <Pressable style={({ pressed }) => [styles.glassBtnSmall, alertsOn && styles.glassBtnOn, pressed && styles.glassBtnPressed]}
+                    onPress={toggleAlerts} hitSlop={8}
+                    accessibilityRole="button" accessibilityLabel={`Alerts ${alertsOn ? 'on' : 'off'}`}>
+                    <Text style={[styles.glassBtnSmallText, alertsOn && styles.glassBtnTextOn]}>
+                      {alertsOn ? '● Alerts: on' : '○ Alerts: off'}
+                    </Text>
+                  </Pressable>
+                </View>
               )}
+              {suggestionList(suggestions?.stop ?? -1, keyboardH ? SCREEN_H * 0.04 + 150 : SCREEN_H * 0.25 + 210)}
               {!!routeMsg && <Text style={styles.heroMsg}>{routeMsg}</Text>}
             </View>
 
@@ -3257,7 +3251,7 @@ export default function App() {
         <View style={styles.mapTop} pointerEvents={keyboardH ? 'auto' : 'box-none'}>
           {stops.map((stop, i) => (
           <View key={i} style={[styles.destPill, i > 0 && styles.destPillNext]}>
-            <View style={styles.stopLetter}><Text style={styles.stopLetterText}>{'ABCD'[i]}</Text></View>
+            {i > 0 && <View style={styles.stopLetter}><Text style={styles.stopLetterText}>{'ABCD'[i]}</Text></View>}
             <TextInput
               style={styles.destInput}
               value={stopText(stop)}
@@ -3298,17 +3292,27 @@ export default function App() {
             ) : null}
           </View>
           ))}
+          {!keyboardH && (
+            <View style={styles.mapQuickRow}>
+              <Pressable style={({ pressed }) => [styles.glassBtnSmall, pressed && styles.glassBtnPressed]}
+                onPress={() => setSub({ k: 'nearest' })} hitSlop={8}
+                accessibilityRole="button" accessibilityLabel="Near me">
+                <Text style={styles.glassBtnSmallText}>◎ Near me</Text>
+              </Pressable>
+              <Pressable style={({ pressed }) => [styles.glassBtnSmall, alertsOn && styles.glassBtnOn, pressed && styles.glassBtnPressed]}
+                onPress={toggleAlerts} hitSlop={8}
+                accessibilityRole="button" accessibilityLabel={`Alerts ${alertsOn ? 'on' : 'off'}`}>
+                <Text style={[styles.glassBtnSmallText, alertsOn && styles.glassBtnTextOn]}>
+                  {alertsOn ? '● Alerts: on' : '○ Alerts: off'}
+                </Text>
+              </Pressable>
+            </View>
+          )}
           {suggestionList(suggestions?.stop ?? -1, 150)}
           {!!routeError && (
             <View style={styles.routeErrorBanner}>
               <Text style={styles.routeErrorText}>{routeError}</Text>
             </View>
-          )}
-          {stops.length < 4 && (
-            <Pressable style={styles.addStopBtnTop} onPress={addStop}
-              accessibilityRole="button" accessibilityLabel="Add a stop">
-              <Text style={styles.addStopText}>+ Add stop</Text>
-            </Pressable>
           )}
           {sourceToggle(true, false)}
         </View>
@@ -3445,18 +3449,7 @@ export default function App() {
                     <Text style={styles.chevronBtnText}>{sheetOpen ? '⌄' : '⌃'}</Text>
                   </Pressable>
                 </>
-              ) : (
-                <>
-                  <Pressable style={({ pressed }) => [styles.mapBtnDark, pressed && styles.glassBtnPressed]}
-                    onPress={() => setSub({ k: 'nearest' })} hitSlop={8}
-                    accessibilityRole="button" accessibilityLabel="Near me">
-                    <Text style={styles.mapBtnDarkText}>Near me</Text>
-                  </Pressable>
-                  <Pressable style={styles.mapBtnDark} onPress={toggleAlerts}>
-                    <Text style={styles.mapBtnDarkText}>Alerts: {alertsOn ? 'on' : 'off'}</Text>
-                  </Pressable>
-                </>
-              )}
+              ) : null}
             </View>
           </View>
         )}
@@ -4387,17 +4380,6 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   },
   stopLetterText: { color: '#fff', fontSize: 13, fontWeight: '800' },
   stopRemove: { color: C.textDim, fontSize: 17, fontWeight: '700', paddingHorizontal: 6 },
-  addStopBtn: {
-    marginTop: 14, backgroundColor: 'rgba(255,255,255,0.85)', borderRadius: 999,
-    paddingVertical: 9, paddingHorizontal: 18,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: C.lineStrong,
-  },
-  addStopBtnTop: {
-    alignSelf: 'flex-start', marginTop: 8, backgroundColor: C.surface, borderRadius: 999,
-    paddingVertical: 7, paddingHorizontal: 14,
-    borderWidth: StyleSheet.hairlineWidth, borderColor: C.lineStrong,
-  },
-  addStopText: { color: C.blue, fontSize: 15, fontWeight: '700' },
   stopPin: {
     width: 38, height: 38, borderRadius: 19, backgroundColor: C.blue,
     borderWidth: 3, borderColor: '#fff', alignItems: 'center', justifyContent: 'center',
@@ -4443,8 +4425,11 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   },
   locationPillText: { color: '#f5e6c8', fontSize: 13, fontWeight: '600', textAlign: 'center' },
   heroLinks: { flexDirection: 'row', justifyContent: 'center', gap: 12, marginTop: 14 },
-  heroQuickTop: {
-    position: 'absolute', top: 66, left: 24, flexDirection: 'row', gap: 8,
+  heroQuickRow: {
+    flexDirection: 'row', gap: 8, marginTop: 14, justifyContent: 'center',
+  },
+  mapQuickRow: {
+    flexDirection: 'row', gap: 8, marginTop: 10,
   },
   glassBtnSmall: {
     paddingHorizontal: 13, paddingVertical: 7, borderRadius: 999,
