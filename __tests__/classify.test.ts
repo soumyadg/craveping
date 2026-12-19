@@ -145,3 +145,83 @@ test('classifyFood: catch-all and max two types', () => {
   const many = classifyFood({ name: 'Sushi Ramen Korean Thai Pizza Cafe' });
   assert.equal(many.length, 2);
 });
+
+// ── Build 13: smart classification + already-saved ────────────────
+import { foodAssessment, mergePlaceReels, savedStateFor, samePlace } from '../lib/classify';
+
+test('b13: cost accountants hard-blocked (MS Bar reel bug)', () => {
+  const a = foodAssessment({
+    name: 'MSA & Co. (Cost Accountants) - Income Tax, GST, Startup, RoC and Companies Act Consultants',
+    types: ['accounting', 'finance', 'point_of_interest', 'establishment'],
+    caption: 'MS Bar and Lounge Kolkata rooftop cocktails',
+  });
+  assert.equal(a.hardBlock, true);
+  assert.equal(a.food, false);
+  // Name signal alone also hard-blocks when types are generic.
+  assert.equal(foodAssessment({ name: 'MSA & Co. Cost Accountants', types: ['establishment'] }).hardBlock, true);
+  assert.equal(foodAssessment({ name: 'Sharma Tax Consultants', types: [] }).hardBlock, true);
+});
+
+test('b13: MS Bar and Lounge is food', () => {
+  const a = foodAssessment({ name: 'MS Bar and Lounge', types: ['bar', 'restaurant'] });
+  assert.equal(a.status, 'food');
+  assert.equal(a.needsOverride, false);
+});
+
+test('b13: AltAir Capella (hotel rooftop restaurant) is food', () => {
+  // Fixture: hotel/lodging types + rooftop name/caption signal.
+  for (const input of [
+    { name: 'AltAir Capella', types: ['lodging', 'restaurant', 'bar'] },
+    { name: 'AltAir Capella', types: ['hotel', 'point_of_interest'], caption: 'rooftop restaurant dinner in Kolkata' },
+    { name: 'AltAir Capella', types: ['lodging'] },
+  ]) {
+    const a = foodAssessment(input);
+    assert.equal(a.status, 'food', JSON.stringify(input));
+    assert.equal(a.food, true);
+  }
+});
+
+test('b13: venue with no food signal is uncertain, override offered', () => {
+  const a = foodAssessment({ name: 'The Grand Hotel', types: ['lodging'] });
+  assert.equal(a.status, 'uncertain');
+  assert.equal(a.needsOverride, true);
+  assert.equal(a.hardBlock, false);
+});
+
+test('b13: apparel poked, no override, not hard-filtered', () => {
+  const a = foodAssessment({ name: 'Kolkata Apparel Co', types: ['clothing_store'] });
+  assert.equal(a.food, false);
+  assert.equal(a.hardBlock, false);
+  assert.equal(a.needsOverride, false);
+  assert.equal(a.reason, NON_FOOD_POKE);
+});
+
+test('b13: already-saved detection by id and name+coords', () => {
+  const saved = [{ name: 'MS Bar and Lounge', lat: 22.565, lng: 88.351, googlePlaceId: 'ChIJms', reel: 'https://www.instagram.com/reel/AAA/' }];
+  assert.equal(savedStateFor({ name: 'MS Bar', lat: 0, lng: 0, googlePlaceId: 'ChIJms' }, saved, 'https://www.instagram.com/reel/BBB/').saved, true);
+  assert.equal(savedStateFor({ name: 'ms bar and lounge', lat: 22.565, lng: 88.351, googlePlaceId: null }, saved, null).saved, true);
+  // Branch elsewhere is not the same place.
+  assert.equal(savedStateFor({ name: 'MS Bar and Lounge', lat: 22.58, lng: 88.49, googlePlaceId: null }, saved, null).saved, false);
+  assert.equal(samePlace(saved[0], { ...saved[0], googlePlaceId: null }), true);
+});
+
+test('b13: same reel vs second reel for same place', () => {
+  const saved = [{ name: 'Yokocho', lat: 22.55, lng: 88.35, googlePlaceId: 'ChIJy', reel: 'https://www.instagram.com/reel/AAA/', reels: ['https://www.instagram.com/reel/AAA/'] }];
+  const cand = { name: 'Yokocho', lat: 22.55, lng: 88.35, googlePlaceId: 'ChIJy' };
+  assert.equal(savedStateFor(cand, saved, 'https://www.instagram.com/reel/AAA/').sameReel, true);
+  const second = savedStateFor(cand, saved, 'https://www.instagram.com/reel/BBB/');
+  assert.equal(second.saved, true);
+  assert.equal(second.sameReel, false);
+});
+
+test('b13: mergePlaceReels one row, both reels, latest first', () => {
+  const rows = [
+    { name: 'Yokocho', lat: 22.55, lng: 88.35, googlePlaceId: 'ChIJy', reel: 'https://www.instagram.com/reel/BBB/' },
+    { name: 'Yokocho', lat: 22.55, lng: 88.35, googlePlaceId: 'ChIJy', reel: 'https://www.instagram.com/reel/AAA/' },
+    { name: 'Neuma', lat: 22.54, lng: 88.36, googlePlaceId: 'ChIJn', reel: null },
+  ];
+  const merged = mergePlaceReels(rows);
+  assert.equal(merged.length, 2);
+  assert.equal((merged[0] as any).reels?.length, 2);
+  assert.equal(merged[0].reel, 'https://www.instagram.com/reel/BBB/');
+});

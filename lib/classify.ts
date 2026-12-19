@@ -142,35 +142,91 @@ const NON_FOOD_GOOGLE_TYPES = new Set([
 ]);
 const NON_FOOD_NAME =
   /\b(apparel|clothing|clothes|garments?|scarf|scarves|saree|sari|boutique|fashion|jewellery|jewelry|footwear|shoes?|sneakers?|furniture|electronics?|mobile shop|salon|spa|gym|pharmacy|opticals?|watch store|handbags?|cosmetics?|perfume)\b/i;
+// Professional services are never a food place and never the subject
+// of a food reel: hard-filter them out of match results entirely
+// (build 13: "MSA & Co. (Cost Accountants)" matched an MS Bar reel).
+export const HARD_NON_FOOD_TYPES = new Set([
+  'accounting', 'finance', 'financial_institution', 'insurance_agency',
+  'lawyer', 'legal_services', 'real_estate_agency', 'corporate_office',
+  'business_center', 'consultant', 'marketing_agency', 'advertising_agency',
+  'employment_agency', 'tax_consultant', 'notary_public', 'courthouse',
+  'local_government_office', 'government_office', 'post_office',
+  'bank', 'atm', 'storage', 'moving_company', 'electrician', 'plumber',
+  'roofing_contractor', 'general_contractor', 'locksmith', 'painter',
+  'car_repair', 'car_dealer', 'car_wash', 'gas_station', 'parking',
+  'funeral_home', 'cemetery', 'police', 'fire_station', 'embassy',
+]);
+const HARD_NON_FOOD_NAME =
+  /\b(accountants?|accounting|chartered|income tax|gst|tax consultants?|law firm|advocates?|solicitors?|insurance|real estate|consultants?|consultancy|corporate office|head office|registered office)\b/i;
+// Venue types that can HOST a restaurant (hotel rooftop etc.) — food
+// only with a food signal in name/caption, else uncertain.
+const VENUE_TYPES = new Set([
+  'lodging', 'hotel', 'resort_hotel', 'tourist_attraction', 'museum',
+  'park', 'movie_theater',
+  'place_of_worship', 'church', 'mosque', 'hindu_temple', 'synagogue',
+]);
 const FOOD_NAME =
-  /\b(restaurant|cafe|café|bakery|biryani|kebab|dhaba|eatery|kitchen|food|mishti|sweets?|gur|jaggery|chaat|momo|pizza|burger|coffee|tea|bar|pub|grill|diner|bistro|stall|market|grocery|supermarket|confection|patisserie|dessert|ice ?cream)\b/i;
+  /\b(restaurant|cafe|café|bakery|biryani|kebab|dhaba|eatery|kitchen|food|mishti|sweets?|gur|jaggery|chaat|momo|pizza|burger|coffee|tea|bar|pub|grill|diner|bistro|stall|market|grocery|supermarket|confection|patisserie|dessert|ice ?cream|rooftop|lounge|cocktail|brewery|tavern|speakeasy|brunch|dining|capella)\b/i;
+const FOOD_CAPTION =
+  /\b(restaurant|cafe|rooftop|lounge|bar|brunch|dinner|lunch|breakfast|menu|chef|cuisine|food|eat|dining|cocktail|biryani|pizza|burger|sushi|dessert)\b/i;
 
 export type FoodVerdict = { food: boolean; reason: string | null };
+export type FoodStatus = 'food' | 'nonfood' | 'uncertain';
+export type FoodAssessment = FoodVerdict & {
+  status: FoodStatus;
+  // Professional services etc.: remove from results, never show/poke.
+  hardBlock: boolean;
+  // Uncertain venue: user may confirm "Yes, it's food" (override).
+  needsOverride: boolean;
+};
+// Smart classification (build 13): Google types + name + caption.
+// Food type wins; hotel/venue + food signal (rooftop lounge, hotel
+// restaurant — e.g. AltAir Capella) is food; professional services
+// hard-blocked; clear shops poked; mixed venues with no food signal
+// are uncertain and get a manual override, not a silent block.
+export function foodAssessment(input: {
+  name?: string | null;
+  types?: string[] | null;
+  caption?: string | null;
+}): FoodAssessment {
+  const types = Array.isArray(input?.types) ? input.types : [];
+  const name = typeof input?.name === 'string' ? input.name : '';
+  const caption = typeof input?.caption === 'string' ? input.caption : '';
+  const foodType = types.some((t) => FOOD_GOOGLE_TYPES.has(t) || /_restaurant$/.test(t));
+  if (foodType) {
+    return { food: true, reason: null, status: 'food', hardBlock: false, needsOverride: false };
+  }
+  if (types.some((t) => HARD_NON_FOOD_TYPES.has(t))
+    || (HARD_NON_FOOD_NAME.test(name) && !FOOD_NAME.test(name))) {
+    return { food: false, reason: NON_FOOD_POKE, status: 'nonfood', hardBlock: true, needsOverride: false };
+  }
+  const venue = types.some((t) => VENUE_TYPES.has(t));
+  if (venue && (FOOD_NAME.test(name) || FOOD_CAPTION.test(caption))) {
+    return { food: true, reason: null, status: 'food', hardBlock: false, needsOverride: false };
+  }
+  if (types.some((t) => NON_FOOD_GOOGLE_TYPES.has(t) && !VENUE_TYPES.has(t))) {
+    return { food: false, reason: NON_FOOD_POKE, status: 'nonfood', hardBlock: false, needsOverride: false };
+  }
+  if (NON_FOOD_NAME.test(name) && !FOOD_NAME.test(name)) {
+    return { food: false, reason: NON_FOOD_POKE, status: 'nonfood', hardBlock: false, needsOverride: false };
+  }
+  if (caption && NON_FOOD_NAME.test(caption) && !FOOD_NAME.test(name) && !types.length) {
+    return { food: false, reason: NON_FOOD_POKE, status: 'nonfood', hardBlock: false, needsOverride: false };
+  }
+  if (venue) {
+    return { food: true, reason: null, status: 'uncertain', hardBlock: false, needsOverride: true };
+  }
+  // Unknown/generic types (point_of_interest, establishment, store):
+  // street food and sweet shops often look like this — allow.
+  return { food: true, reason: null, status: 'food', hardBlock: false, needsOverride: false };
+}
 export function foodOnlyVerdict(input: {
   name?: string | null;
   types?: string[] | null;
   caption?: string | null;
 }): FoodVerdict {
-  const types = Array.isArray(input?.types) ? input.types : [];
-  // Any food type wins (a bakery inside a mall is still food).
-  if (types.some((t) => FOOD_GOOGLE_TYPES.has(t) || /_restaurant$/.test(t))) {
-    return { food: true, reason: null };
-  }
-  if (types.some((t) => NON_FOOD_GOOGLE_TYPES.has(t))) {
-    return { food: false, reason: NON_FOOD_POKE };
-  }
-  const name = typeof input?.name === 'string' ? input.name : '';
-  if (NON_FOOD_NAME.test(name) && !FOOD_NAME.test(name)) {
-    return { food: false, reason: NON_FOOD_POKE };
-  }
-  // Caption strongly about shopping + no food signal on the place.
-  if (typeof input?.caption === 'string' && NON_FOOD_NAME.test(input.caption)
-    && !FOOD_NAME.test(name) && !types.length) {
-    return { food: false, reason: NON_FOOD_POKE };
-  }
-  // Unknown/generic types (point_of_interest, establishment, store):
-  // street food and sweet shops often look like this — allow.
-  return { food: true, reason: null };
+  const a = foodAssessment(input);
+  return { food: a.food, reason: a.reason };
 }
 
 // Same place twice (round-up dupes, curated + user-pinned copy):
@@ -197,6 +253,52 @@ export function dedupePlaces<T extends {
       placeDedupeKey({ ...p, googlePlaceId: null })];
     if (keys.some((k) => seen.has(k))) continue;
     keys.forEach((k) => seen.add(k)); out.push(p);
+  }
+  return out;
+}
+
+// ── Already-saved / duplicate reel handling (build 13) ────────────
+export function reelIdOf(url: string | null | undefined): string | null {
+  if (!url) return null;
+  return url.match(/instagram\.com\/(?:reel|reels|p|tv)\/([A-Za-z0-9_-]+)/)?.[1] ?? null;
+}
+type PlaceLike = {
+  name: string; lat: number; lng: number;
+  googlePlaceId?: string | null; reel?: string | null; reels?: string[] | null;
+};
+// Same physical place: Google id match, or normalised name with
+// coords within ~11 m (4dp). Same name elsewhere = branch, not same.
+export function samePlace(a: PlaceLike, b: PlaceLike): boolean {
+  if (a.googlePlaceId && b.googlePlaceId) return a.googlePlaceId === b.googlePlaceId;
+  const key = (p: PlaceLike) => placeDedupeKey({ ...p, googlePlaceId: null });
+  return key(a) === key(b);
+}
+export type SavedState = {
+  saved: boolean; sameReel: boolean; place: PlaceLike | null;
+};
+export function savedStateFor(
+  candidate: PlaceLike,
+  savedPlaces: PlaceLike[],
+  reelUrl?: string | null,
+): SavedState {
+  const place = (savedPlaces ?? []).find((p) => samePlace(candidate, p)) ?? null;
+  if (!place) return { saved: false, sameReel: false, place: null };
+  const id = reelIdOf(reelUrl);
+  const reels = [place.reel, ...(place.reels ?? [])].filter(Boolean) as string[];
+  const sameReel = !!id && reels.some((r) => reelIdOf(r) === id);
+  return { saved: true, sameReel, place };
+}
+// Merge duplicate rows of one place (pinned from 2 reels) into one
+// row carrying every reel; latest reel first for Watch Reel.
+export function mergePlaceReels<T extends PlaceLike>(list: T[]): T[] {
+  const out: T[] = [];
+  for (const p of list ?? []) {
+    const hit = out.find((x) => samePlace(x, p));
+    const reels = [p.reel, ...(p.reels ?? [])].filter(Boolean) as string[];
+    if (!hit) { out.push({ ...p, reels: [...new Set(reels)] }); continue; }
+    const merged = [...new Set([hit.reel, ...(hit.reels ?? []), ...reels].filter(Boolean) as string[])];
+    hit.reels = merged;
+    hit.reel = merged[0] ?? hit.reel ?? null;
   }
   return out;
 }

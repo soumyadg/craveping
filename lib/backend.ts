@@ -10,7 +10,7 @@
 // The service_role key and the Google Places key never go in the app.
 
 import 'react-native-url-polyfill/auto';
-import { classifyFood, cityFromAddress, dedupePlaces, foodOnlyVerdict, normalizeCity, NON_FOOD_POKE } from './classify';
+import { classifyFood, cityFromAddress, dedupePlaces, foodAssessment, normalizeCity, NON_FOOD_POKE } from './classify';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import type { Session, SupabaseClient, User } from '@supabase/supabase-js';
@@ -337,6 +337,10 @@ export type MatchCandidate = {
   // Food-only guard: false = not saveable yet (shops coming later).
   foodOnly: boolean;
   nonFoodReason: string | null;
+  // Build 13 smart classification: uncertain venues need the user
+  // to confirm "Yes, it's food" before pinning (manual override).
+  foodStatus: 'food' | 'nonfood' | 'uncertain';
+  needsOverride: boolean;
 };
 
 export type ReelMatchPlace = { query: string; candidate: MatchCandidate | null };
@@ -359,7 +363,7 @@ const MATCH_REEL_URL = (
 ).replace(/\/$/, '');
 
 // Defensive: a malformed candidate must never blank the match screen.
-export function normalizeCandidates(raw: unknown): MatchCandidate[] {
+export function normalizeCandidates(raw: unknown, caption?: string | null): MatchCandidate[] {
   if (!Array.isArray(raw)) return [];
   const out: MatchCandidate[] = [];
   for (const c of raw as any[]) {
@@ -370,8 +374,12 @@ export function normalizeCandidates(raw: unknown): MatchCandidate[] {
     const types = Array.isArray(c.types) ? c.types.filter((t: any) => typeof t === 'string') : [];
     // Defence in depth: recompute locally even if backend flagged it
     // (old backend sends no flag; new backend flag also honoured).
-    const verdict = foodOnlyVerdict({ name: c.name, types });
-    const foodOnly = c.foodOnly === false ? false : verdict.food;
+    // Works before match-reel v7 is deployed: professional services
+    // (accountants etc.) are dropped from results entirely here.
+    const verdict = foodAssessment({ name: c.name, types, caption });
+    if (verdict.hardBlock) continue;
+    const foodOnly = c.foodOnly === false && verdict.status !== 'uncertain'
+      ? false : verdict.food;
     out.push({
       name: c.name,
       address: typeof c.address === 'string' ? c.address : null,
@@ -385,6 +393,8 @@ export function normalizeCandidates(raw: unknown): MatchCandidate[] {
       foodOnly,
       nonFoodReason: foodOnly ? null
         : (typeof c.nonFoodReason === 'string' && c.nonFoodReason ? c.nonFoodReason : NON_FOOD_POKE),
+      foodStatus: verdict.status,
+      needsOverride: verdict.needsOverride,
     });
   }
   // Round-up dupes: same place listed twice shows once.
@@ -424,7 +434,7 @@ export async function matchReel(input: {
         .filter((p: any) => p && typeof p.query === 'string' && p.query.trim())
         .map((p: any) => ({
           query: p.query,
-          candidate: normalizeCandidates(p.candidate ? [p.candidate] : [])[0] ?? null,
+          candidate: normalizeCandidates(p.candidate ? [p.candidate] : [], typeof data?.sourceText === 'string' ? data.sourceText : null)[0] ?? null,
         }))
         .filter((p: ReelMatchPlace) => {
           if (!p.candidate) return true; // unmatched names stay for manual search
@@ -435,7 +445,7 @@ export async function matchReel(input: {
           keys.forEach((k) => seen.add(k)); return true;
         });
     })(),
-    candidates: normalizeCandidates(data?.candidates),
+    candidates: normalizeCandidates(data?.candidates, typeof data?.sourceText === 'string' ? data.sourceText : null),
   };
 }
 
@@ -458,8 +468,12 @@ export async function saveUserPin(
   candidate: MatchCandidate,
   reelUrl: string | null,
   source: 'shared_reel' | 'manual',
+  foodOverride = false,
 ): Promise<UserPinRow> {
   if (!candidate.foodOnly) throw new Error(candidate.nonFoodReason ?? NON_FOOD_POKE);
+  if (candidate.needsOverride && !foodOverride) {
+    throw new Error('Is this a food place? Confirm to pin it.');
+  }
   if (!supabase) throw new Error('Backend not configured');
   const city = normalizeCity(candidate.city) ?? cityFromAddress(candidate.address) ?? 'Kolkata';
   const row = {

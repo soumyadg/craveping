@@ -439,6 +439,9 @@ type Candidate = {
   confidence: number; why: string;
   // Food-only guard (v6): false = not saveable yet, shops later.
   foodOnly: boolean; nonFoodReason: string | null;
+  // v7 smart classification: uncertain venues need user override.
+  foodStatus: "food" | "nonfood" | "uncertain";
+  needsOverride: boolean;
 };
 
 const FOOD_TYPES = new Set([
@@ -466,8 +469,32 @@ export const NON_FOOD_POKE =
   "That's not food 👀 CravePing is food-only for now — shops are coming later.";
 const NON_FOOD_NAME =
   /\b(apparel|clothing|clothes|garments?|scarf|scarves|saree|sari|boutique|fashion|jewellery|jewelry|footwear|shoes?|sneakers?|furniture|electronics?|mobile shop|salon|spa|gym|pharmacy|opticals?|watch store|handbags?|cosmetics?|perfume)\b/i;
+// v7: professional services hard-filtered from results entirely
+// ("MSA & Co. Cost Accountants" matched an MS Bar reel on v5/v6:
+// accounting/finance types were not blocked and substring token
+// scoring let it ride the "best guess" fallback).
+const HARD_NON_FOOD_TYPES = new Set([
+  "accounting", "finance", "financial_institution", "insurance_agency",
+  "lawyer", "legal_services", "real_estate_agency", "corporate_office",
+  "business_center", "consultant", "marketing_agency", "advertising_agency",
+  "employment_agency", "tax_consultant", "notary_public", "courthouse",
+  "local_government_office", "government_office", "post_office",
+  "bank", "atm", "storage", "moving_company", "electrician", "plumber",
+  "roofing_contractor", "general_contractor", "locksmith", "painter",
+  "car_repair", "car_dealer", "car_wash", "gas_station", "parking",
+  "funeral_home", "cemetery", "police", "fire_station", "embassy",
+]);
+const HARD_NON_FOOD_NAME =
+  /\b(accountants?|accounting|chartered|income tax|gst|tax consultants?|law firm|advocates?|solicitors?|insurance|real estate|consultants?|consultancy|corporate office|head office|registered office)\b/i;
+const VENUE_TYPES = new Set([
+  "lodging", "hotel", "resort_hotel", "tourist_attraction", "museum",
+  "park", "movie_theater", "place_of_worship", "church", "mosque",
+  "hindu_temple", "synagogue",
+]);
 const FOOD_NAME =
-  /\b(restaurant|cafe|café|bakery|biryani|kebab|dhaba|eatery|kitchen|food|mishti|sweets?|gur|jaggery|chaat|momo|pizza|burger|coffee|tea|bar|pub|grill|diner|bistro|stall|market|grocery|supermarket|confection|patisserie|dessert|ice ?cream)\b/i;
+  /\b(restaurant|cafe|café|bakery|biryani|kebab|dhaba|eatery|kitchen|food|mishti|sweets?|gur|jaggery|chaat|momo|pizza|burger|coffee|tea|bar|pub|grill|diner|bistro|stall|market|grocery|supermarket|confection|patisserie|dessert|ice ?cream|rooftop|lounge|cocktail|brewery|tavern|speakeasy|brunch|dining|capella)\b/i;
+const FOOD_CAPTION =
+  /\b(restaurant|cafe|rooftop|lounge|bar|brunch|dinner|lunch|breakfast|menu|chef|cuisine|food|eat|dining|cocktail|biryani|pizza|burger|sushi|dessert)\b/i;
 
 // Food only can be saved for now. Food shops (bakery, grocery, sweet
 // shops, food markets) stay allowed; clear non-food is flagged so
@@ -476,20 +503,37 @@ const FOOD_NAME =
 export function foodOnlyVerdict(
   c: { name: string; types: string[] },
   caption?: string | null,
-): { foodOnly: boolean; nonFoodReason: string | null } {
-  if (c.types.some((t) => FOOD_TYPES.has(t) || /_restaurant$/.test(t))) {
-    return { foodOnly: true, nonFoodReason: null };
+): { foodOnly: boolean; nonFoodReason: string | null;
+     foodStatus: "food" | "nonfood" | "uncertain";
+     needsOverride: boolean; hardBlock: boolean } {
+  const food = { foodOnly: true, nonFoodReason: null,
+    foodStatus: "food" as const, needsOverride: false, hardBlock: false };
+  if (c.types.some((t) => FOOD_TYPES.has(t) || /_restaurant$/.test(t))) return food;
+  if (c.types.some((t) => HARD_NON_FOOD_TYPES.has(t))
+    || (HARD_NON_FOOD_NAME.test(c.name) && !FOOD_NAME.test(c.name))) {
+    return { foodOnly: false, nonFoodReason: NON_FOOD_POKE,
+      foodStatus: "nonfood", needsOverride: false, hardBlock: true };
   }
-  if (c.types.some((t) => NON_FOOD_TYPES.has(t))) {
-    return { foodOnly: false, nonFoodReason: NON_FOOD_POKE };
+  const venue = c.types.some((t) => VENUE_TYPES.has(t));
+  // Hotel rooftop/lounge restaurant (AltAir Capella) is food.
+  if (venue && (FOOD_NAME.test(c.name) || (caption && FOOD_CAPTION.test(caption)))) return food;
+  if (c.types.some((t) => NON_FOOD_TYPES.has(t) && !VENUE_TYPES.has(t))) {
+    return { foodOnly: false, nonFoodReason: NON_FOOD_POKE,
+      foodStatus: "nonfood", needsOverride: false, hardBlock: false };
   }
   if (NON_FOOD_NAME.test(c.name) && !FOOD_NAME.test(c.name)) {
-    return { foodOnly: false, nonFoodReason: NON_FOOD_POKE };
+    return { foodOnly: false, nonFoodReason: NON_FOOD_POKE,
+      foodStatus: "nonfood", needsOverride: false, hardBlock: false };
   }
   if (caption && NON_FOOD_NAME.test(caption) && !FOOD_NAME.test(c.name) && !c.types.length) {
-    return { foodOnly: false, nonFoodReason: NON_FOOD_POKE };
+    return { foodOnly: false, nonFoodReason: NON_FOOD_POKE,
+      foodStatus: "nonfood", needsOverride: false, hardBlock: false };
   }
-  return { foodOnly: true, nonFoodReason: null };
+  if (venue) {
+    return { foodOnly: true, nonFoodReason: null,
+      foodStatus: "uncertain", needsOverride: true, hardBlock: false };
+  }
+  return food;
 }
 
 export function candidateDedupeKey(
@@ -526,7 +570,7 @@ function cityCountry(components: { longText?: string; types?: string[] }[] | und
 async function placesSearch(
   query: string,
   bias: { latitude: number; longitude: number },
-): Promise<Omit<Candidate, "confidence" | "why" | "foodOnly" | "nonFoodReason">[]> {
+): Promise<Omit<Candidate, "confidence" | "why" | "foodOnly" | "nonFoodReason" | "foodStatus" | "needsOverride">[]> {
   const res = await fetch(`${PLACES_BASE}/places:searchText`, {
     method: "POST",
     headers: {
@@ -591,12 +635,13 @@ export function candidateInCity(
 }
 
 function nameTokens(s: string): string[] {
+  // Exact tokens only (v7): substring matching made "ms" hit "msa".
   return s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-    .split(/[^a-z0-9]+/).filter((t) => t.length > 2);
+    .split(/[^a-z0-9]+/).filter((t) => t.length > 1);
 }
 
 function scoreCandidate(
-  c: Omit<Candidate, "confidence" | "why" | "foodOnly" | "nonFoodReason">,
+  c: Omit<Candidate, "confidence" | "why" | "foodOnly" | "nonFoodReason" | "foodStatus" | "needsOverride">,
   query: string,
   queryRank: number,
   caption: string,
@@ -606,8 +651,8 @@ function scoreCandidate(
   let score = 0.42 - queryRank * 0.06;
   const candTokens = nameTokens(c.name);
   const queryTokens = nameTokens(query).filter((t) => !city || t !== city.toLowerCase());
-  const hay = `${query} ${caption}`.toLowerCase();
-  const hits = candTokens.filter((t) => hay.includes(t)).length;
+  const hayTokens = new Set(nameTokens(`${query} ${caption}`));
+  const hits = candTokens.filter((t) => hayTokens.has(t)).length;
   const queryHits = queryTokens.filter((t) => candTokens.includes(t)).length;
   if (candTokens.length) score += 0.28 * (hits / candTokens.length);
   if (queryTokens.length) score += 0.22 * (queryHits / queryTokens.length);
@@ -642,14 +687,16 @@ async function candidatesForQueries(
       // Wrong-city rejection: detected caption city is authoritative.
       if (opts?.enforceCity && opts.city &&
         !candidateInCity(c, opts.city, opts.centre)) return;
+      const verdict = foodOnlyVerdict(c, caption);
+      if (verdict.hardBlock) return; // accountants etc.: never shown
       const key = candidateDedupeKey(c);
       const { confidence, why } = scoreCandidate(c, queries[rank], rank, caption, opts?.city, opts?.centre);
       const adjusted = Math.max(0.05, confidence - i * 0.03);
       const existing = byId.get(key);
       if (!existing || adjusted > existing.confidence) {
+        const { hardBlock: _hb, ...v } = verdict;
         byId.set(key, {
-          ...c, confidence: Math.round(adjusted * 100) / 100, why,
-          ...foodOnlyVerdict(c, caption),
+          ...c, confidence: Math.round(adjusted * 100) / 100, why, ...v,
         });
       }
     });
@@ -658,7 +705,10 @@ async function candidatesForQueries(
   // Confidence floor: below this it is junk — not-found/manual beats
   // showing a wrong place.
   return [...byId.values()]
-    .filter((c) => c.confidence >= 0.5)
+    // Best-guess fallback needs a food signal or strong name match:
+    // a non-food place with neither is junk, not a candidate.
+    .filter((c) => c.confidence >= 0.5
+      && (c.foodStatus !== "nonfood" || c.why === "Name matches the reel text"))
     .sort((a, b) => b.confidence - a.confidence)
     .slice(0, 5);
 }
@@ -694,10 +744,13 @@ async function matchListPlaces(
     let best: Candidate | null = null;
     results.forEach((c, i) => {
       if (!candidateInCity(c, city, centre ?? bias)) return;
+      const verdict = foodOnlyVerdict(c, caption);
+      if (verdict.hardBlock) return;
       const { confidence, why } = scoreCandidate(c, query, 0, caption, city, centre ?? bias);
       const adjusted = Math.round(Math.max(0.05, confidence - i * 0.03) * 100) / 100;
       if (!best || adjusted > best.confidence) {
-        best = { ...c, confidence: adjusted, why, ...foodOnlyVerdict(c, caption) };
+        const { hardBlock: _hb2, ...v2 } = verdict;
+        best = { ...c, confidence: adjusted, why, ...v2 };
       }
     });
     // Junk guard: a candidate sharing no name token with the query and

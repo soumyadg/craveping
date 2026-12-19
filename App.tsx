@@ -32,7 +32,7 @@ import {
   removeUserPin, signInWithEmail, signInWithProviderToken, supabase, supabaseConfigured, syncPinChange,
 } from './lib/backend';
 import type { MatchCandidate, ReelMatchPlace } from './lib/backend';
-import { dedupePlaces, normalizeCity, NON_FOOD_POKE } from './lib/classify';
+import { dedupePlaces, mergePlaceReels, normalizeCity, placeDedupeKey, savedStateFor, NON_FOOD_POKE } from './lib/classify';
 import {
   displayKm, distKm, nearMePlaces, sanitizeTrafficSegments, trafficSegmentPoints,
   routeProgress, isArrived, remainingCoordinates, travelledCoordinates,
@@ -54,6 +54,9 @@ type Place = {
   area: string | null; address: string | null; type: string | null;
   cuisines: string[]; creatorsChoice: boolean; excluded: boolean;
   googlePlaceId: string | null; city?: string | null;
+  // Build 13: a place pinned from two reels carries both (latest
+  // first in `reel`); foodOverride = user confirmed a venue is food.
+  reels?: string[]; foodOverride?: boolean;
 };
 // Auth: Apple (native, iOS) or Google (OAuth via AuthSession). When
 // Supabase is configured (EXPO_PUBLIC_SUPABASE_ANON_KEY set) the
@@ -286,6 +289,7 @@ const PLACES_BY_ID = new Map(PLACES.map((p) => [p.id, p] as const));
 const GEOFENCE_TASK = 'craveping-geofence';
 const NAV_LOCATION_TASK = 'craveping-nav-location';
 const AUTH_KEY = 'craveping.auth.v2';
+const FOOD_OVERRIDE_KEY = 'craveping.foodOverrides.v1';
 const PINS_KEY = 'craveping.pins.v1';
 const INTRO_KEY = 'craveping.intro.v1';
 const THEME_KEY = 'craveping.theme.v1';
@@ -681,7 +685,7 @@ function WatchReelButton({ p, small, flex }: { p: Place; small?: boolean; flex?:
         pressed && styles.reelBtnPressed,
       ]}>
       <View style={styles.reelBtnHighlight} pointerEvents="none" />
-      <Text style={[styles.reelBtnText, small && styles.reelBtnTextSmall]}>▶ Watch Reel</Text>
+      <Text style={[styles.reelBtnText, small && styles.reelBtnTextSmall]}>▶ Watch Reel{(p.reels?.length ?? 0) > 1 ? ` (${p.reels!.length})` : ''}</Text>
     </Pressable>
   );
 }
@@ -1173,6 +1177,10 @@ export default function App() {
   const [notifOn, setNotifOn] = useState(false);
   const [status, setStatus] = useState('');
   const [auth, setAuth] = useState<Auth>(null);
+  // Login-first (build 13): wait for stored/session auth to resolve
+  // before deciding, so logged-in users never flash the login wall.
+  const [authReady, setAuthReady] = useState(false);
+  const [foodOverrides, setFoodOverrides] = useState<string[]>([]);
   const [appleAvailable, setAppleAvailable] = useState(false);
   const [pins, setPins] = useState<number[]>([]);
   // Places the user added themselves (any city), from the backend.
@@ -1407,15 +1415,17 @@ export default function App() {
   useEffect(() => {
     (async () => {
       try {
-        const [a, p, seen, savedTheme, savedRadius, savedAlerts] = await Promise.all([
+        const [a, p, seen, savedTheme, savedRadius, savedAlerts, savedOverrides] = await Promise.all([
           AsyncStorage.getItem(AUTH_KEY), AsyncStorage.getItem(PINS_KEY),
           AsyncStorage.getItem(INTRO_KEY), AsyncStorage.getItem(THEME_KEY), AsyncStorage.getItem(RADIUS_KEY),
-          AsyncStorage.getItem(ALERTS_KEY)]);
+          AsyncStorage.getItem(ALERTS_KEY), AsyncStorage.getItem(FOOD_OVERRIDE_KEY)]);
         if (savedTheme === 'light' || savedTheme === 'dark') applyTheme(savedTheme);
         if (savedRadius && [500, 1000, 1500].includes(Number(savedRadius))) setAlertRadius(Number(savedRadius));
         if (a) setAuth(JSON.parse(a));
         if (p) setPins(JSON.parse(p));
         if (savedAlerts === '1') setAlertsOn(true);
+        if (savedOverrides) { try { setFoodOverrides(JSON.parse(savedOverrides)); } catch { /* ignore */ } }
+        if (!supabase) setAuthReady(true);
         setIntroSeen(seen === '1');
       } catch { setIntroSeen(false); }
       loaded.current = true;
@@ -1436,6 +1446,7 @@ export default function App() {
   useEffect(() => {
     if (!supabase) return;
     const applySession = (session: Parameters<typeof backendUserFromSession>[0]) => {
+      setAuthReady(true);
       const user = backendUserFromSession(session);
       if (user) {
         setAuth({ ...user, backend: true });
@@ -1447,13 +1458,15 @@ export default function App() {
           // User-added places (shared reels): own city + food types.
           // One place in a new city is enough to create its tab.
           fetchUserPins(user.userId).then((rows) => {
-            setUserPlaces(rows.map((r, i) => ({
+            // Same place pinned from 2 reels = 2 rows, one place.
+            setUserPlaces(mergePlaceReels(rows.map((r, i) => ({
               id: -(i + 1), name: r.name, lat: r.lat, lng: r.lng,
               reel: r.reel_url, area: normalizeCity(r.city), address: r.address,
               type: null, cuisines: r.cuisines ?? [],
               creatorsChoice: false, excluded: false,
               googlePlaceId: r.google_place_id, city: normalizeCity(r.city),
-            })));
+              reels: r.reel_url ? [r.reel_url] : [],
+            }))));
           }).catch(() => {});
         }
       } else {
@@ -1740,7 +1753,14 @@ export default function App() {
   // CravePing. The ID token is exchanged for a Supabase session
   // (iOS client ID must be in Supabase -> Auth -> Providers ->
   // Google -> Authorized Client IDs).
-  async function signInGoogle() {
+  // Google login is broken on TestFlight (19 Dec): show Coming soon
+  // and never start the OAuth flow until it is fixed (build 13).
+  function signInGoogle() {
+    setPinMsg('Google login is coming soon — use Apple or email for now.');
+  }
+  // Kept for when Google is fixed; not wired to any button in b13.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  async function signInGoogleWhenFixed() {
     if (!supabase) {
       setPinMsg('Google sign-in is not available right now. Try again in a bit.');
       return;
@@ -1881,22 +1901,38 @@ export default function App() {
 
   const matchKey = (c: MatchCandidate) => c.googlePlaceId ?? `${c.name}|${c.lat}|${c.lng}`;
 
+  const currentReelUrl = () => matchedReelUrl
+    ?? (shareId ? `https://www.instagram.com/reel/${shareId}/`
+      : pasteShareCode ? `https://www.instagram.com/share/${pasteShareCode}` : null);
+  const savedState = (c: MatchCandidate) =>
+    savedStateFor(c, pinnedPlaces, currentReelUrl());
+  const overrideKey = (c: MatchCandidate) =>
+    placeDedupeKey({ ...c, googlePlaceId: null });
+  const hasOverride = (c: MatchCandidate) => foodOverrides.includes(overrideKey(c));
+
   // Pin one matched candidate with the reel attached; returns the place.
-  async function pinCandidate(c: MatchCandidate): Promise<Place> {
+  // Second reel for a saved place attaches to that place (no dupe row).
+  async function pinCandidate(c: MatchCandidate, foodOverride = false): Promise<Place> {
     if (!c.foodOnly) throw new Error(c.nonFoodReason ?? NON_FOOD_POKE);
-    const reelUrl = matchedReelUrl
-      ?? (shareId ? `https://www.instagram.com/reel/${shareId}/`
-        : pasteShareCode ? `https://www.instagram.com/share/${pasteShareCode}` : null);
+    const override = foodOverride || hasOverride(c);
+    if (c.needsOverride && !override) throw new Error('Is this a food place? Confirm to pin it.');
+    if (override && !hasOverride(c)) {
+      const next = [...foodOverrides, overrideKey(c)];
+      setFoodOverrides(next);
+      AsyncStorage.setItem(FOOD_OVERRIDE_KEY, JSON.stringify(next)).catch(() => {});
+    }
+    const reelUrl = currentReelUrl();
     const localId = -(100000 + Math.floor(Math.random() * 800000) + 1);
     let place: Place;
     if (auth?.backend) {
-      const row = await saveUserPin(auth.userId, c, reelUrl, manualMode ? 'manual' : 'shared_reel');
+      const row = await saveUserPin(auth.userId, c, reelUrl, manualMode ? 'manual' : 'shared_reel', override);
       place = {
         id: localId, name: row.name,
         lat: row.lat, lng: row.lng, reel: row.reel_url,
         area: normalizeCity(row.city), address: row.address, type: null,
         cuisines: row.cuisines ?? [], creatorsChoice: false,
         excluded: false, googlePlaceId: row.google_place_id, city: normalizeCity(row.city),
+        reels: row.reel_url ? [row.reel_url] : [], foodOverride: override,
       };
     } else {
       // DEV/local login: keep on-device only, no sync.
@@ -1906,18 +1942,19 @@ export default function App() {
         address: c.address, type: null, cuisines: [],
         creatorsChoice: false, excluded: false,
         googlePlaceId: c.googlePlaceId, city: normalizeCity(c.city),
+        reels: reelUrl ? [reelUrl] : [], foodOverride: override,
       };
     }
-    setUserPlaces((prev) => [...prev.filter((x) => x.googlePlaceId !== place.googlePlaceId || !place.googlePlaceId), place]);
+    setUserPlaces((prev) => mergePlaceReels([place, ...prev]));
     if (place.city) setMyCity(place.city);
     return place;
   }
 
-  async function confirmCandidate(c: MatchCandidate) {
+  async function confirmCandidate(c: MatchCandidate, foodOverride = false) {
     if (!requireLogin() || matchBusy) return;
     setMatchBusy(true); setMatchMsg('');
     try {
-      const place = await pinCandidate(c);
+      const place = await pinCandidate(c, foodOverride);
       if (matchPlaces.length > 1) {
         // Manual find for one round-up entry: stay with the list.
         setCandidates([]); setManualQuery('');
@@ -1933,11 +1970,11 @@ export default function App() {
   }
 
   // Round-up: pin one listed place, stay on the list for the rest.
-  async function confirmMatchPlace(c: MatchCandidate) {
+  async function confirmMatchPlace(c: MatchCandidate, foodOverride = false) {
     if (!requireLogin() || matchBusy || pinnedMatchKeys.includes(matchKey(c))) return;
     setMatchBusy(true); setMatchMsg('');
     try {
-      await pinCandidate(c);
+      await pinCandidate(c, foodOverride);
       setPinnedMatchKeys((prev) => [...prev, matchKey(c)]);
     } catch (e: any) {
       setMatchMsg(e?.message ?? 'Could not pin that place. Try again.');
@@ -1946,11 +1983,21 @@ export default function App() {
 
   async function pinAllMatchPlaces() {
     if (!requireLogin() || matchBusy) return;
+    const alreadySaved = matchPlaces.filter((p) => p.candidate
+      && savedState(p.candidate).saved && !pinnedMatchKeys.includes(matchKey(p.candidate)));
     const todo = matchPlaces
       .map((p) => p.candidate)
-      .filter((c): c is MatchCandidate => !!c && c.foodOnly && !pinnedMatchKeys.includes(matchKey(c)));
+      .filter((c): c is MatchCandidate => !!c && c.foodOnly
+        && !(c.needsOverride && !hasOverride(c))
+        && !savedState(c).saved
+        && !pinnedMatchKeys.includes(matchKey(c)));
     const skippedNonFood = matchPlaces.some((p) => p.candidate && !p.candidate.foodOnly);
-    if (!todo.length) return;
+    if (!todo.length) {
+      if (alreadySaved.length) {
+        setMatchMsg(`Already in your saved places: ${alreadySaved.map((p) => p.candidate!.name).join(', ')} ✓`);
+      }
+      return;
+    }
     setMatchBusy(true); setMatchMsg('');
     let done = 0;
     try {
@@ -1960,6 +2007,7 @@ export default function App() {
         setPinnedMatchKeys((prev) => [...prev, matchKey(c)]);
       }
       setMatchMsg(`Pinned ${done} place${done === 1 ? '' : 's'} from this reel ✓`
+        + (alreadySaved.length ? ` Skipped ${alreadySaved.length} already in your saved places.` : '')
         + (skippedNonFood ? ` ${NON_FOOD_POKE}` : ''));
     } catch (e: any) {
       setMatchMsg(e?.message ?? `Pinned ${done} — the rest failed. Try again.`);
@@ -3250,8 +3298,9 @@ export default function App() {
                 <Text style={styles.btnLightText}>Continue with Apple</Text>
               </Pressable>
             ) : null}
-            <Pressable style={styles.googleBtn} onPress={signInGoogle}>
-              <Text style={styles.googleBtnText}>G  Continue with Google</Text>
+            <Pressable style={[styles.googleBtn, styles.googleBtnSoon]} onPress={signInGoogle}
+              accessibilityRole="button" accessibilityLabel="Continue with Google, coming soon">
+              <Text style={[styles.googleBtnText, styles.googleBtnSoonText]}>G  Continue with Google · Coming soon</Text>
             </Pressable>
             <Text style={styles.orText}>or with email</Text>
             <TextInput
@@ -3417,6 +3466,8 @@ export default function App() {
       const candidateCard = (c: MatchCandidate, i: number, multi = false) => {
         const alreadyPinned = multi && pinnedMatchKeys.includes(matchKey(c));
         const nonFood = !c.foodOnly;
+        const saved = savedState(c);
+        const uncertain = c.needsOverride && !hasOverride(c);
         const kmRaw = coords && Number.isFinite(c.lat) && Number.isFinite(c.lng) ? distKm(coords.lat, coords.lng, c.lat, c.lng) : null;
         const km = kmRaw !== null && Number.isFinite(kmRaw) ? kmRaw : null;
         const conf = Number.isFinite(c.confidence) ? Math.round(Math.min(1, Math.max(0, c.confidence)) * 100) : 0;
@@ -3435,6 +3486,46 @@ export default function App() {
               </Text>
               {nonFood ? (
                 <Text style={styles.nonFoodPoke}>{c.nonFoodReason ?? NON_FOOD_POKE}</Text>
+              ) : saved.saved && saved.sameReel ? (
+                <>
+                  <Text style={styles.savedBadge}>✓ This reel is already saved for this place</Text>
+                  <Pressable style={styles.candPinAlt}
+                    onPress={() => { setSub(null); setTab('pins'); }}
+                    accessibilityRole="button" accessibilityLabel="View in My Places">
+                    <Text style={styles.candPinAltText}>View in My Places</Text>
+                  </Pressable>
+                </>
+              ) : saved.saved ? (
+                <>
+                  <Text style={styles.savedBadge}>✓ Already in your saved places</Text>
+                  <View style={styles.candBtnRow}>
+                    <Pressable
+                      style={[styles.candPin, matchBusy && styles.btnOff]}
+                      disabled={matchBusy}
+                      onPress={() => (multi ? confirmMatchPlace(c) : confirmCandidate(c))}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Add this reel to ${c.name}`}>
+                      <Text style={styles.candPinText}>Add this reel too</Text>
+                    </Pressable>
+                    <Pressable style={styles.candPinAlt}
+                      onPress={() => { setSub(null); setTab('pins'); }}
+                      accessibilityRole="button" accessibilityLabel="View in My Places">
+                      <Text style={styles.candPinAltText}>View in My Places</Text>
+                    </Pressable>
+                  </View>
+                </>
+              ) : uncertain ? (
+                <>
+                  <Text style={styles.uncertainText}>Is this a food place?</Text>
+                  <Pressable
+                    style={[styles.candPin, matchBusy && styles.btnOff]}
+                    disabled={matchBusy}
+                    onPress={() => (multi ? confirmMatchPlace(c, true) : confirmCandidate(c, true))}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Yes, ${c.name} is a food place, pin it`}>
+                    <Text style={styles.candPinText}>Yes, it’s food — pin it</Text>
+                  </Pressable>
+                </>
               ) : (
                 <Pressable
                   style={[styles.candPin, (matchBusy || alreadyPinned) && styles.btnOff]}
@@ -3622,8 +3713,13 @@ export default function App() {
 
   // ── Frame ──
 
+  // Login first (build 13, Soumya 19 Dec): no session = login
+  // screen before the app. Demo email login stays for App Review.
+  const loginWall = authReady && !auth;
   const gated = tab === 'profile' && !auth;
-  const body = sub
+  const body = loginWall
+    ? renderWelcome()
+    : sub
     ? (
       <ScreenBoundary key={`${sub.k}-${'id' in sub ? sub.id : ''}`} onReset={() => { setSub(null); setTab('pins'); }}>
         <DeferredScreen render={() => renderSub(sub)} />
@@ -3650,7 +3746,7 @@ export default function App() {
             setBottomInset((prev) => (Math.abs(prev - inset) > 0.5 ? inset : prev));
             syncChrome();
           }}>{body}</View>
-          <View style={[styles.tabBar, { paddingBottom: bottomInset + 12 }]} onLayout={(e) => {
+          {!loginWall && (<View style={[styles.tabBar, { paddingBottom: bottomInset + 12 }]} onLayout={(e) => {
             tabEdgeRef.current = e.nativeEvent.layout.y;
             syncChrome();
           }}>
@@ -3664,7 +3760,7 @@ export default function App() {
                 </Pressable>
               );
             })}
-          </View>
+          </View>)}
         </SafeAreaView>
       );
 
@@ -3708,7 +3804,7 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   body: { flex: 1 },
   flex: { flex: 1 },
   pad: { paddingHorizontal: 24 },
-  scrollPad: { paddingBottom: TAB_BAR_H + 14, gap: 0 },
+  scrollPad: { paddingBottom: TAB_BAR_H + 64, gap: 0 },
   sectionGap: { marginTop: 24 },
 
   // Header
@@ -4289,6 +4385,8 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
     elevation: 8,
   },
   googleBtnText: { color: '#ffffff', fontSize: 17, fontWeight: '700' },
+  googleBtnSoon: { backgroundColor: C.raised, borderBottomColor: C.lineStrong, shadowOpacity: 0, elevation: 0, opacity: 0.65 },
+  googleBtnSoonText: { color: C.textSub, fontSize: 15 },
   radiusRow: { flexDirection: 'row', gap: 6 },
   radiusChip: {
     borderRadius: 999, paddingHorizontal: 11, paddingVertical: 7,
@@ -4351,6 +4449,14 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   },
   candPinText: { color: '#ffffff', fontSize: 14, fontWeight: '800' },
   nonFoodPoke: { color: C.textSub, fontSize: 13, fontWeight: '700', marginTop: 8, lineHeight: 18 },
+  savedBadge: { color: C.green, fontSize: 13, fontWeight: '800', marginTop: 8, lineHeight: 18 },
+  uncertainText: { color: C.text, fontSize: 14, fontWeight: '700', marginTop: 10 },
+  candBtnRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, alignItems: 'center' },
+  candPinAlt: {
+    alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 14, paddingVertical: 9, marginTop: 10,
+    borderWidth: StyleSheet.hairlineWidth, borderColor: C.lineStrong, backgroundColor: C.raised,
+  },
+  candPinAltText: { color: C.text, fontSize: 14, fontWeight: '700' },
 
   // Pinned confirmation
   doneWrap: { alignItems: 'center', paddingTop: 28, paddingBottom: 24, gap: 10 },
