@@ -53,6 +53,43 @@ export function routeOriginFromGps(
   return coords ? acceptGpsFix(coords.lat, coords.lng) : null;
 }
 
+// Direct Directions (build 16): route straight from the user's
+// current GPS to the place's exact stored coordinates — no typed
+// destination, no external Google Maps jump, no text search for the
+// place. No GPS (or a place with malformed coords) = null, and the
+// caller must prompt honestly, never invent an origin.
+export type RouteKind = 'typed' | 'direct';
+export function directDirectionsRequest(
+  coords: LatLng | null | undefined,
+  place: { name: string; lat: number; lng: number },
+): { origin: LatLng; stops: { name: string; lat: number; lng: number }[] } | null {
+  const origin = routeOriginFromGps(coords);
+  const dest = acceptGpsFix(place?.lat, place?.lng);
+  if (!origin || !dest || !place?.name) return null;
+  return { origin, stops: [{ name: place.name, lat: dest.lat, lng: dest.lng }] };
+}
+
+// 'Reroute through this' / 'Route via' exists ONLY on a detour
+// option of an active route the user typed a destination for.
+// Standalone detail (My Places, Explore, Near me, map pin) and a
+// direct-Directions route never show it (build 16).
+export function shouldShowReroute(opts: {
+  routeKind: RouteKind | null | undefined;
+  placeId: number;
+  detourIds: readonly number[];
+}): boolean {
+  return opts.routeKind === 'typed' && opts.detourIds.includes(opts.placeId);
+}
+
+// Scroll bottom clearance so footers clear the broader translucent
+// tab bar (build 12) on any device: measured tab overlap over the
+// body + home-indicator inset + breathing room, with a floor.
+export function scrollBottomClearance(tabOverlap: number, bottomInset: number): number {
+  const overlap = Number.isFinite(tabOverlap) ? Math.max(0, tabOverlap) : 0;
+  const inset = Number.isFinite(bottomInset) ? Math.max(0, bottomInset) : 0;
+  return Math.max(160, Math.round(overlap + inset + 56));
+}
+
 // Nearest known city centre to a point, within maxKm, else null.
 // Used for the default Explore city (from GPS) and for labelling a
 // saved place's city from its own coordinates. No city is privileged:

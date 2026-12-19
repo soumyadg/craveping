@@ -36,11 +36,12 @@ import { cityFromAddress, dedupePlaces, mergePlaceReels, normalizeCity, placeDed
 import {
   acceptGpsFix, allCitiesRegion, displayKm, distKm, nearMePlaces, nearestCity,
   nearestPins, orderedCities, routeOriginFromGps, shouldRearmGeofences,
+  directDirectionsRequest, shouldShowReroute, scrollBottomClearance,
   sanitizeTrafficSegments, trafficSegmentPoints,
   routeProgress, isArrived, remainingCoordinates, travelledCoordinates,
   clipTrafficSegments, formatRemainingMinutes, OFF_ROUTE_KM,
 } from './lib/geo';
-import type { TrafficSegment } from './lib/geo';
+import type { RouteKind, TrafficSegment } from './lib/geo';
 import { deviceLocale, pickNavVoice } from './lib/voice';
 import {
   buildTripActivityState, shouldUpdateActivity, TRIP_ACTIVITY_CONFIG,
@@ -503,8 +504,9 @@ const metaLine = (p: Place) => [p.cuisines.join(' · '), p.area].filter(Boolean)
 const initialOf = (a: Auth): string | null =>
   a ? ((a.name ?? a.email ?? '').trim()[0] ?? null)?.toUpperCase() ?? null : null;
 const openReel = (p: Place) => { if (p.reel) Linking.openURL(p.reel); };
-const openDirections = (p: Place) =>
-  Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`);
+// Directions is in-app (build 16): direct route from current GPS to
+// the place's exact coords. Implemented in App (needs route state);
+// never an external Google Maps jump.
 
 // ───────────────────────── Small pieces ─────────────────────────
 
@@ -973,8 +975,9 @@ function PlaceCard({ p, km, onOpen, onRemove, onAdd, added }: {
 }
 
 // Selected-pin sheet on the map, and the "Passing soon" alert card (passing = true).
-function MapSheet({ p, km, passing, onOpen, onDismiss, bottomOffset, onHeight }: {
+function MapSheet({ p, km, passing, onOpen, onDismiss, onDirections, bottomOffset, onHeight }: {
   p: Place; km: number | null; passing: boolean; onOpen: (id: number) => void; onDismiss: () => void;
+  onDirections: (p: Place) => void;
   bottomOffset: number; onHeight: (h: number) => void;
 }) {
   return (
@@ -1004,7 +1007,7 @@ function MapSheet({ p, km, passing, onOpen, onDismiss, bottomOffset, onHeight }:
         </View>
       </Pressable>
       <View style={styles.sheetActions}>
-        <Pressable style={[styles.btn, styles.btnLight]} onPress={() => openDirections(p)}>
+        <Pressable style={[styles.btn, styles.btnLight]} onPress={() => onDirections(p)} accessibilityRole="button" accessibilityLabel={`Directions to ${p.name}`}>
           <Text style={styles.btnLightText}>Directions</Text>
         </Pressable>
         <WatchReelButton p={p} flex />
@@ -1301,6 +1304,9 @@ export default function App() {
   const suggestSession = useRef('');
   const mapRef = useRef<MapView | null>(null);
   const [route, setRoute] = useState<RouteResult | null>(null);
+  // 'typed' = user typed a destination (detour reroute allowed);
+  // 'direct' = Directions button straight to a place (no reroute).
+  const [routeKind, setRouteKind] = useState<RouteKind | null>(null);
   const [arrived, setArrived] = useState(false);
   const maxTravelledRef = useRef(0);
   const offRouteCountRef = useRef(0);
@@ -2383,7 +2389,7 @@ export default function App() {
     );
   }
 
-  const startRoute = async (override?: { index: number; text: string | { name: string; lat: number; lng: number } } | { stops: (string | { name: string; lat: number; lng: number })[] }, opts?: { autoReroute?: boolean; keepProgress?: boolean }) => {
+  const startRoute = async (override?: { index: number; text: string | { name: string; lat: number; lng: number } } | { stops: (string | { name: string; lat: number; lng: number })[] }, opts?: { autoReroute?: boolean; keepProgress?: boolean; kind?: RouteKind }) => {
     setSuggestions(null);
     const effective = override && 'stops' in override
       ? override.stops
@@ -2399,7 +2405,7 @@ export default function App() {
     if (routeLoading) return;
     if (!ROUTE_PROXY_URL) {
       const msg = 'Routing is not available right now. Please try again in a bit.';
-      if (!opts?.autoReroute) { setRoute(null); setNavigating(false); setRouteError(msg); }
+      if (!opts?.autoReroute) { setRoute(null); setRouteKind(null); setNavigating(false); setRouteError(msg); }
       setRouteMsg(msg);
       return;
     }
@@ -2413,7 +2419,7 @@ export default function App() {
       const msg = locationState === 'denied'
         ? 'Location is off, so CravePing cannot route from where you are. Turn on location in Settings, then try again.'
         : 'Could not get your location yet, so there is no route start. Try again in a moment.';
-      if (!opts?.autoReroute) { setRoute(null); setNavigating(false); setRouteError(msg); }
+      if (!opts?.autoReroute) { setRoute(null); setRouteKind(null); setNavigating(false); setRouteError(msg); }
       setRouteMsg(msg);
       return;
     }
@@ -2463,13 +2469,14 @@ export default function App() {
           ? `Could not find “${data?.stop ?? destination}”. Try adding the area or city.`
           : 'Could not get that route just now. Check your connection and try again.';
         // Auto-reroute failure keeps the previous route on screen.
-        if (!opts?.autoReroute) { setRoute(null); setNavigating(false); setRouteError(msg); }
+        if (!opts?.autoReroute) { setRoute(null); setRouteKind(null); setNavigating(false); setRouteError(msg); }
         setRouteMsg(msg);
         return;
       }
       const result = data as RouteResult;
       result.trafficSegments = sanitizeTrafficSegments(data.trafficSegments);
       setRoute({ ...result, origin });
+      if (!opts?.autoReroute) setRouteKind(opts?.kind ?? 'typed');
       if (!opts?.autoReroute) setSheetOpen(false);
       if (!opts?.autoReroute) setArrived(false);
       if (!opts?.autoReroute && !opts?.keepProgress) {
@@ -2494,7 +2501,7 @@ export default function App() {
       }
     } catch {
       const msg = 'Could not get that route just now. Check your connection and try again.';
-      if (!opts?.autoReroute) { setRoute(null); setNavigating(false); setRouteError(msg); }
+      if (!opts?.autoReroute) { setRoute(null); setRouteKind(null); setNavigating(false); setRouteError(msg); }
       setRouteMsg(msg);
     } finally {
       setRouteLoading(false);
@@ -2503,6 +2510,7 @@ export default function App() {
 
   const clearRoute = () => {
     setRoute(null);
+    setRouteKind(null);
     setArrived(false);
     maxTravelledRef.current = 0;
     offRouteCountRef.current = 0;
@@ -2516,10 +2524,42 @@ export default function App() {
   };
 
 
+  // Detour option ids on the current route (within chosen detour,
+  // source filter respected) — the only places reroute may show for.
+  const detourIds = route
+    ? route.detours
+      .filter((d) => d.extraMinutes <= detour)
+      .filter((d) => source !== 'mine' || pins.includes(d.id) || d.id < 0)
+      .map((d) => d.id)
+    : [];
+  const canReroute = (placeId: number) =>
+    shouldShowReroute({ routeKind, placeId, detourIds });
+
+  // Directions (build 16): direct in-app route from the user's
+  // current GPS, anywhere worldwide, to this place's exact coords.
+  // No typed destination needed. No GPS = startRoute asks once more
+  // then shows the honest location prompt on the Map — never a fake
+  // origin, never an external Google Maps jump.
+  function directDirections(place: Place) {
+    const dest = { name: place.name, lat: place.lat, lng: place.lng };
+    if (!acceptGpsFix(place.lat, place.lng)) {
+      setStatus(`Could not get directions to ${place.name} just now.`);
+      return;
+    }
+    setStops([dest]);
+    setTab('map');
+    setSub(null);
+    setSelectedId(null);
+    setStatus(`Directions to ${place.name}…`);
+    startRoute({ stops: [dest] }, { kind: 'direct' });
+  }
+
   // Reroute through a venue: insert it as a stop before the final
   // destination (or route straight to it if no route yet), then redraw.
   // Other places within the detour limit stay armed for pings.
   function rerouteThrough(place: Place) {
+    // Only a detour option on an active typed-destination route.
+    if (!canReroute(place.id)) return;
     // Exact coordinates, never a text search: "Chinatown Eatery,
     // Kolkata" text-resolved to Tangra and added 45 minutes.
     const via = { name: place.name, lat: place.lat, lng: place.lng };
@@ -2533,7 +2573,7 @@ export default function App() {
     setSub(null);
     setSelectedId(null);
     setStatus(`Routing through ${place.name}…`);
-    startRoute({ stops: next }, { keepProgress: true });
+    startRoute({ stops: next }, { keepProgress: true, kind: 'typed' });
   }
 
   // ── Live Activity: Dynamic Island + Lock Screen while On the trip ──
@@ -2658,7 +2698,7 @@ export default function App() {
       setStop(i, '');
       setSuggestions(null);
       suggestSession.current = '';
-      if (route) { setRoute(null); setNavigating(false); setArrived(false); stopTripActivity(); Speech.stop(); }
+      if (route) { setRoute(null); setRouteKind(null); setNavigating(false); setArrived(false); stopTripActivity(); Speech.stop(); }
       setRouteMsg(''); setRouteError('');
     };
     const removeStop = (i: number) =>
@@ -3182,13 +3222,13 @@ export default function App() {
             p={selected} km={kmTo(selected)} passing={false}
             bottomOffset={tabTopOffset}
             onHeight={(h) => setCardSheetH((prev) => (Math.abs(prev - h) > 0.5 ? h : prev))}
-            onOpen={openDetail} onDismiss={() => setSelectedId(null)} />
+            onOpen={openDetail} onDirections={directDirections} onDismiss={() => setSelectedId(null)} />
         ) : passingPlace ? (
           <MapSheet
             p={passingPlace} km={kmTo(passingPlace)} passing
             bottomOffset={tabTopOffset}
             onHeight={(h) => setCardSheetH((prev) => (Math.abs(prev - h) > 0.5 ? h : prev))}
-            onOpen={openDetail} onDismiss={() => setDismissedId(passingPlace.id)} />
+            onOpen={openDetail} onDirections={directDirections} onDismiss={() => setDismissedId(passingPlace.id)} />
         ) : heroMode ? null : (
           <View style={[styles.bottomSheet, { bottom: tabTopOffset }]}
             onLayout={(e) => {
@@ -3250,9 +3290,11 @@ export default function App() {
                       <Text style={styles.detourExtra}>+{Math.max(0, Math.round(extra))} min</Text>
                       <View style={styles.detourBtnCol}>
                         <WatchReelButton p={place} small />
-                        <Pressable style={styles.viaBtn} hitSlop={6} onPress={() => rerouteThrough(place)}>
-                          <Text style={styles.viaBtnText}>Route via</Text>
-                        </Pressable>
+                        {canReroute(place.id) && (
+                          <Pressable style={styles.viaBtn} hitSlop={6} onPress={() => rerouteThrough(place)}>
+                            <Text style={styles.viaBtnText}>Route via</Text>
+                          </Pressable>
+                        )}
                       </View>
                     </Pressable>
                   ))}
@@ -3537,7 +3579,9 @@ export default function App() {
       const pinned = pins.includes(p.id) || p.id < 0;
       const km = kmTo(p);
       return (
-        <ScrollView contentContainerStyle={[styles.scrollPad, styles.pad]} showsVerticalScrollIndicator={false}>
+        <ScrollView contentContainerStyle={[styles.scrollPad, styles.pad,
+          { paddingBottom: scrollBottomClearance(tabTopOffset, bottomInset) }]}
+          showsVerticalScrollIndicator={false}>
           <View style={styles.hero}>
             <PlacePhoto dark={theme === 'dark'} place={p} width={CONTENT_W} height={230} radius={20} />
             <Pressable style={styles.heroBack} hitSlop={8} onPress={back}>
@@ -3558,7 +3602,8 @@ export default function App() {
           </View>
           <View style={styles.row2}>
             <WatchReelButton p={p} flex />
-            <Pressable style={[styles.btn, styles.btnLight]} onPress={() => openDirections(p)}>
+            <Pressable style={[styles.btn, styles.btnLight]} onPress={() => directDirections(p)}
+              accessibilityRole="button" accessibilityLabel={`Directions to ${p.name}`}>
               <Text style={styles.btnLightText}>Directions</Text>
             </Pressable>
           </View>
@@ -3572,9 +3617,11 @@ export default function App() {
               <Text style={styles.pinBtnText}>{pinned ? '✓ In My Places · 🗑 Remove' : '＋ Add to My Places'}</Text>
             </Pressable>
           )}
-          <Pressable style={styles.rerouteBtn} onPress={() => rerouteThrough(p)}>
-            <Text style={styles.rerouteBtnText}>{route ? '↪ Reroute through this' : '↪ Route to this'}</Text>
-          </Pressable>
+          {canReroute(p.id) && (
+            <Pressable style={styles.rerouteBtn} onPress={() => rerouteThrough(p)}>
+              <Text style={styles.rerouteBtnText}>↪ Reroute through this</Text>
+            </Pressable>
+          )}
           <Text style={styles.detailLead}>Reel-checked by real food lovers.</Text>
           <Text style={styles.detailSub}>
             Save it from anywhere. CravePing pings you when you're passing by, in any city.
@@ -3999,7 +4046,7 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   body: { flex: 1 },
   flex: { flex: 1 },
   pad: { paddingHorizontal: 24 },
-  scrollPad: { paddingBottom: TAB_BAR_H + 64, gap: 0 },
+  scrollPad: { paddingBottom: TAB_BAR_H + 96, gap: 0 },
   sectionGap: { marginTop: 24 },
 
   // Header
@@ -4093,7 +4140,7 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   count: { color: C.textSub, fontSize: 14 },
   countRight: { color: C.textDim, fontSize: 13, flexShrink: 0, marginLeft: 12 },
   empty: { color: C.textSub, fontSize: 15, lineHeight: 22, paddingVertical: 8 },
-  list: { paddingHorizontal: 24, paddingTop: 10, paddingBottom: TAB_BAR_H + 14 },
+  list: { paddingHorizontal: 24, paddingTop: 10, paddingBottom: TAB_BAR_H + 80 },
 
   // Place cards
   card: {
