@@ -169,7 +169,7 @@ const CONTENT_W = SCREEN_W - 48;
 const CARD_IMG = 88;
 const RADIUS_M = 1000;
 // Translucent tab bar floats over content; bottom-anchored UI lifts by this.
-const TAB_BAR_H = 58;
+const TAB_BAR_H = 84;
 
 // Google login goes through Supabase OAuth (the Web client already
 // configured in Supabase), so no native iOS/Android client ID is
@@ -777,10 +777,10 @@ function Toggle({ on, onPress }: { on: boolean; onPress: () => void }) {
 }
 
 function TabIcon({ name, color }: { name: TabKey; color: string }) {
-  if (name === 'map') return <Pin color={color} size={14} dot={C.bg} />;
+  if (name === 'map') return <Pin color={color} size={17} dot={C.bg} />;
   if (name === 'explore') {
     return (
-      <View style={[styles.iconRing, { borderColor: color, borderRadius: 10 }]}>
+      <View style={[styles.iconRing, { borderColor: color, borderRadius: 12 }]}>
         <View style={[styles.iconDot, { backgroundColor: color }]} />
       </View>
     );
@@ -788,18 +788,18 @@ function TabIcon({ name, color }: { name: TabKey; color: string }) {
   if (name === 'pins') {
     // Bookmark = saved places.
     return (
-      <View style={{ width: 15, height: 19 }}>
+      <View style={{ width: 17, height: 22 }}>
         <View style={{
-          position: 'absolute', left: 0, top: 0, width: 15, height: 15,
+          position: 'absolute', left: 0, top: 0, width: 17, height: 17,
           borderWidth: 2, borderBottomWidth: 0, borderColor: color,
           borderTopLeftRadius: 3, borderTopRightRadius: 3,
         }} />
         <View style={{
-          position: 'absolute', left: -1, bottom: 2, width: 10, height: 2, borderRadius: 1,
+          position: 'absolute', left: -1, bottom: 2, width: 11, height: 2, borderRadius: 1,
           backgroundColor: color, transform: [{ rotate: '-38deg' }],
         }} />
         <View style={{
-          position: 'absolute', right: -1, bottom: 2, width: 10, height: 2, borderRadius: 1,
+          position: 'absolute', right: -1, bottom: 2, width: 11, height: 2, borderRadius: 1,
           backgroundColor: color, transform: [{ rotate: '38deg' }],
         }} />
       </View>
@@ -808,9 +808,9 @@ function TabIcon({ name, color }: { name: TabKey; color: string }) {
   // Profile: filled head + shoulders.
   return (
     <View style={{ alignItems: 'center', gap: 2 }}>
-      <View style={{ width: 9, height: 9, borderRadius: 5, backgroundColor: color }} />
+      <View style={{ width: 11, height: 11, borderRadius: 6, backgroundColor: color }} />
       <View style={{
-        width: 18, height: 9, borderTopLeftRadius: 9, borderTopRightRadius: 9, backgroundColor: color,
+        width: 21, height: 10, borderTopLeftRadius: 10, borderTopRightRadius: 10, backgroundColor: color,
       }} />
     </View>
   );
@@ -1204,6 +1204,10 @@ export default function App() {
   // (build 10 screenshot, 19 Dec). Measure both edges and anchor the
   // sheet flush to the tab bar's real top edge on any device.
   const [tabTopOffset, setTabTopOffset] = useState(TAB_BAR_H);
+  // Home-indicator inset measured from body edge vs window height.
+  // Tab bar bottom padding = inset + 12 so icons/labels and tap
+  // targets sit clearly above the swipe-up gesture zone (19 Dec).
+  const [bottomInset, setBottomInset] = useState(Platform.OS === 'ios' ? 34 : 0);
   const [routeSheetH, setRouteSheetH] = useState(0);
   const [cardSheetH, setCardSheetH] = useState(0);
   const bodyEdgeRef = useRef<number | null>(null);
@@ -3642,9 +3646,11 @@ export default function App() {
           <View style={styles.body} onLayout={(e) => {
             const l = e.nativeEvent.layout;
             bodyEdgeRef.current = l.y + l.height;
+            const inset = Math.max(0, Math.round(Dimensions.get('window').height - bodyEdgeRef.current));
+            setBottomInset((prev) => (Math.abs(prev - inset) > 0.5 ? inset : prev));
             syncChrome();
           }}>{body}</View>
-          <View style={styles.tabBar} onLayout={(e) => {
+          <View style={[styles.tabBar, { paddingBottom: bottomInset + 12 }]} onLayout={(e) => {
             tabEdgeRef.current = e.nativeEvent.layout.y;
             syncChrome();
           }}>
@@ -3653,8 +3659,8 @@ export default function App() {
               const color = on ? C.accent : C.textSub;
               return (
                 <Pressable key={t.key} style={styles.tab} onPress={() => goTab(t.key)}>
-                  <TabIcon name={t.key} color={color} />
-                  <Text style={[styles.tabLabel, { color }]}>{t.label}</Text>
+                  <View style={styles.tabIconBox}><TabIcon name={t.key} color={color} /></View>
+                  <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85} style={[styles.tabLabel, { color }]}>{t.label}</Text>
                 </Pressable>
               );
             })}
@@ -4444,13 +4450,14 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   // Tab bar
   tabBar: {
     position: 'absolute', left: 0, right: 0, bottom: 0,
-    flexDirection: 'row', paddingTop: 10, paddingBottom: 8,
+    flexDirection: 'row', paddingTop: 16, paddingBottom: 12,
     borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.lineStrong, backgroundColor: C.tabBarBg,
   },
-  tab: { flex: 1, alignItems: 'center', gap: 6 },
-  tabLabel: { fontSize: 11, fontWeight: '500' },
-  iconRing: { width: 20, height: 20, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
-  iconDot: { width: 6, height: 6, borderRadius: 3 },
+  tab: { flex: 1, alignItems: 'center', gap: 7 },
+  tabLabel: { fontSize: 14, fontWeight: '500' },
+  tabIconBox: { height: 28, alignItems: 'center', justifyContent: 'center' },
+  iconRing: { width: 23, height: 23, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+  iconDot: { width: 7, height: 7, borderRadius: 4 },
   iconHead: { width: 8, height: 8, borderRadius: 4, borderWidth: 2 },
   iconBody: {
     width: 18, height: 9, borderTopLeftRadius: 9, borderTopRightRadius: 9,
