@@ -90,6 +90,20 @@ export function scrollBottomClearance(tabOverlap: number, bottomInset: number): 
   return Math.max(160, Math.round(overlap + inset + 56));
 }
 
+// Autocomplete list height (build 16): the whole list box must sit
+// above the keyboard. Old fixed 240pt cap + hero lifted only to
+// 10% put the list bottom at ~550pt on iPhone 16 Pro (874pt tall,
+// ~336pt keyboard, keyboard top ~538pt) — 3rd result under the
+// keyboard and swiping fought the map. Cap by real available space.
+export function suggestionListMaxHeight(opts: {
+  windowHeight: number; keyboardHeight: number; listTop: number; margin?: number;
+}): number {
+  const margin = opts.margin ?? 16;
+  const available = opts.windowHeight - Math.max(0, opts.keyboardHeight)
+    - opts.listTop - margin;
+  return Math.max(120, Math.min(320, Math.floor(available)));
+}
+
 // Nearest known city centre to a point, within maxKm, else null.
 // Used for the default Explore city (from GPS) and for labelling a
 // saved place's city from its own coordinates. No city is privileged:

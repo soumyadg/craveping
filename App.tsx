@@ -37,6 +37,7 @@ import {
   acceptGpsFix, allCitiesRegion, displayKm, distKm, nearMePlaces, nearestCity,
   nearestPins, orderedCities, routeOriginFromGps, shouldRearmGeofences,
   directDirectionsRequest, shouldShowReroute, scrollBottomClearance,
+  suggestionListMaxHeight,
   sanitizeTrafficSegments, trafficSegmentPoints,
   routeProgress, isArrived, remainingCoordinates, travelledCoordinates,
   clipTrafficSegments, formatRemainingMinutes, OFF_ROUTE_KM,
@@ -171,7 +172,7 @@ const LIGHT_C: Palette = {
 let C: Palette = DARK_C;
 let currentTheme: ThemeName = 'dark';
 
-const { width: SCREEN_W } = Dimensions.get('window');
+const { width: SCREEN_W, height: SCREEN_H } = Dimensions.get('window');
 const CONTENT_W = SCREEN_W - 48;
 const CARD_IMG = 88;
 const RADIUS_M = 1000;
@@ -2777,12 +2778,20 @@ export default function App() {
       }
     };
 
-    const suggestionList = (stopIndex: number) => (
+    const suggestionList = (stopIndex: number, listTop: number) => (
       suggestions && suggestions.stop === stopIndex && suggestions.items.length > 0 ? (
         <ScrollView
-          style={[styles.suggestBox, { maxHeight: keyboardH ? 240 : 320 }]}
+          style={[styles.suggestBox, {
+            maxHeight: suggestionListMaxHeight({
+              windowHeight: SCREEN_H, keyboardHeight: keyboardH, listTop,
+            }),
+          }]}
           keyboardShouldPersistTaps="always"
           nestedScrollEnabled
+          directionalLockEnabled
+          canCancelContentTouches
+          scrollEventThrottle={16}
+          contentContainerStyle={{ paddingBottom: 4 }}
           showsVerticalScrollIndicator>
           {suggestions.items.map((item, k) => (
             <Pressable key={`${item.text}-${k}`} style={styles.suggestRow}
@@ -3075,10 +3084,12 @@ export default function App() {
             </View>
 
             <View
-              style={[styles.heroCentre, keyboardH ? { top: '10%' } : null]}
-              pointerEvents="box-none">
-              <Text style={styles.heroTitle}>Where to?</Text>
-              <View style={styles.heroSubPill}><Text style={styles.heroSub} numberOfLines={1} adjustsFontSizeToFit>Type a destination, use it like Google Maps</Text></View>
+              style={[styles.heroCentre, keyboardH ? { top: '4%' } : null]}
+              pointerEvents={keyboardH ? 'auto' : 'box-none'}>
+              {!keyboardH && <Text style={styles.heroTitle}>Where to?</Text>}
+              {!keyboardH && (
+                <View style={styles.heroSubPill}><Text style={styles.heroSub} numberOfLines={1} adjustsFontSizeToFit>Type a destination, use it like Google Maps</Text></View>
+              )}
               {stops.map((stop, i) => (
                 <View key={i} style={[styles.heroSearch, i > 0 && styles.heroSearchNext]}>
                   <View style={styles.stopLetter}><Text style={styles.stopLetterText}>{'ABCD'[i]}</Text></View>
@@ -3116,8 +3127,8 @@ export default function App() {
                   )}
                 </View>
               ))}
-              {suggestionList(suggestions?.stop ?? -1)}
-              {stops.length < 4 && (
+              {suggestionList(suggestions?.stop ?? -1, keyboardH ? SCREEN_H * 0.04 + 150 : SCREEN_H * 0.25 + 210)}
+              {stops.length < 4 && !keyboardH && (
                 <Pressable style={styles.addStopBtn} onPress={addStop}
                   accessibilityRole="button" accessibilityLabel="Add a stop">
                   <Text style={styles.addStopText}>+ Add stop</Text>
@@ -3147,7 +3158,7 @@ export default function App() {
             )}
           </>
         ) : (
-        <View style={styles.mapTop} pointerEvents="box-none">
+        <View style={styles.mapTop} pointerEvents={keyboardH ? 'auto' : 'box-none'}>
           {stops.map((stop, i) => (
           <View key={i} style={[styles.destPill, i > 0 && styles.destPillNext]}>
             <View style={styles.stopLetter}><Text style={styles.stopLetterText}>{'ABCD'[i]}</Text></View>
@@ -3191,7 +3202,7 @@ export default function App() {
             ) : null}
           </View>
           ))}
-          {suggestionList(suggestions?.stop ?? -1)}
+          {suggestionList(suggestions?.stop ?? -1, 150)}
           {!!routeError && (
             <View style={styles.routeErrorBanner}>
               <Text style={styles.routeErrorText}>{routeError}</Text>
