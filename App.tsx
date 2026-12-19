@@ -130,6 +130,7 @@ const DARK_C = {
   mapBg: '#101014',
   grid: '#1c1c22',
   overlay: 'rgba(9,9,11,0.8)',
+  tabBarBg: 'rgba(9,9,11,0.72)',
 };
 type Palette = { [K in keyof typeof DARK_C]: string };
 const LIGHT_C: Palette = {
@@ -154,6 +155,7 @@ const LIGHT_C: Palette = {
   mapBg: '#eef1f4',
   grid: '#dde3e9',
   overlay: 'rgba(9,9,11,0.72)',
+  tabBarBg: 'rgba(250,250,250,0.78)',
 };
 // Active palette + styles, swapped by the theme toggle (default dark).
 // Components read these at render time; App state change re-renders the tree.
@@ -164,6 +166,8 @@ const { width: SCREEN_W } = Dimensions.get('window');
 const CONTENT_W = SCREEN_W - 48;
 const CARD_IMG = 88;
 const RADIUS_M = 1000;
+// Translucent tab bar floats over content; bottom-anchored UI lifts by this.
+const TAB_BAR_H = 58;
 
 // Google login goes through Supabase OAuth (the Web client already
 // configured in Supabase), so no native iOS/Android client ID is
@@ -3596,7 +3600,7 @@ export default function App() {
           <View style={styles.tabBar}>
             {TABS.map((t) => {
               const on = tab === t.key;
-              const color = on ? C.accent : C.textDim;
+              const color = on ? C.accent : C.textSub;
               return (
                 <Pressable key={t.key} style={styles.tab} onPress={() => goTab(t.key)}>
                   <TabIcon name={t.key} color={color} />
@@ -3648,7 +3652,7 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   body: { flex: 1 },
   flex: { flex: 1 },
   pad: { paddingHorizontal: 24 },
-  scrollPad: { paddingBottom: 32, gap: 0 },
+  scrollPad: { paddingBottom: TAB_BAR_H + 52, gap: 0 },
   sectionGap: { marginTop: 24 },
 
   // Header
@@ -3742,7 +3746,7 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   count: { color: C.textSub, fontSize: 14 },
   countRight: { color: C.textDim, fontSize: 13 },
   empty: { color: C.textSub, fontSize: 15, lineHeight: 22, paddingVertical: 8 },
-  list: { paddingHorizontal: 24, paddingTop: 10, paddingBottom: 32 },
+  list: { paddingHorizontal: 24, paddingTop: 10, paddingBottom: TAB_BAR_H + 52 },
 
   // Place cards
   card: {
@@ -3909,7 +3913,7 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   heroDetourChipOn: { backgroundColor: C.accent, borderColor: C.accent },
   heroDetourText: { color: C.text, fontSize: 16, fontWeight: '700' },
   heroDetourTextOn: { color: C.onAccent },
-  heroLower: { position: 'absolute', left: 24, right: 24, bottom: 18 },
+  heroLower: { position: 'absolute', left: 24, right: 24, bottom: TAB_BAR_H + 18 },
   heroLinks: { flexDirection: 'row', justifyContent: 'center', gap: 12, marginTop: 14 },
   heroQuickTop: {
     position: 'absolute', top: 66, left: 24, flexDirection: 'row', gap: 8,
@@ -4070,12 +4074,12 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   suggestMain: { color: C.text, fontSize: 16, fontWeight: '600' },
   suggestSub: { color: C.textSub, fontSize: 13, marginTop: 2 },
   mapCountFull: {
-    position: 'absolute', left: 16, bottom: 170, backgroundColor: C.raised,
+    position: 'absolute', left: 16, bottom: TAB_BAR_H + 170, backgroundColor: C.raised,
     borderRadius: 999, paddingVertical: 7, paddingHorizontal: 14,
     borderWidth: StyleSheet.hairlineWidth, borderColor: C.lineStrong,
   },
   bottomSheet: {
-    position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: C.surface,
+    position: 'absolute', left: 0, right: 0, bottom: TAB_BAR_H, backgroundColor: C.surface,
     borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 24,
     paddingTop: 6, paddingBottom: 16,
     borderTopWidth: StyleSheet.hairlineWidth, borderColor: C.lineStrong,
@@ -4153,7 +4157,7 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
     color: C.textSub, fontSize: 11, fontWeight: '700', letterSpacing: 0.4,
     textTransform: 'uppercase', textAlign: 'center',
   },
-  mapBottom: { position: 'absolute', left: 12, right: 12, bottom: 12, flexDirection: 'row', gap: 10 },
+  mapBottom: { position: 'absolute', left: 12, right: 12, bottom: TAB_BAR_H + 12, flexDirection: 'row', gap: 10 },
   mapBtn: { flex: 1, paddingVertical: 9, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   mapZoom: { position: 'absolute', left: 12, top: 12, gap: 8 },
   mapZoomBtn: {
@@ -4168,7 +4172,7 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   },
   mapBtnDarkText: { color: C.text, fontSize: 15, fontWeight: '600' },
   sheet: {
-    position: 'absolute', left: 12, right: 12, bottom: 12, backgroundColor: C.surface,
+    position: 'absolute', left: 12, right: 12, bottom: TAB_BAR_H + 12, backgroundColor: C.surface,
     borderRadius: 20, padding: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: C.lineStrong,
   },
   sheetHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
@@ -4389,8 +4393,9 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
 
   // Tab bar
   tabBar: {
+    position: 'absolute', left: 0, right: 0, bottom: 0,
     flexDirection: 'row', paddingTop: 10, paddingBottom: 8,
-    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.lineStrong, backgroundColor: C.bg,
+    borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: C.lineStrong, backgroundColor: C.tabBarBg,
   },
   tab: { flex: 1, alignItems: 'center', gap: 6 },
   tabLabel: { fontSize: 11, fontWeight: '500' },
