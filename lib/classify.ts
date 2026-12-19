@@ -139,9 +139,55 @@ const NON_FOOD_GOOGLE_TYPES = new Set([
   'hindu_temple', 'synagogue', 'real_estate_agency', 'lawyer',
   'travel_agency', 'laundry', 'veterinary_care', 'bicycle_store',
   'cell_phone_store', 'gift_shop', 'cosmetics_store',
+  'airport',
+  'amusement_park',
+  'aquarium',
+  'art_gallery',
+  'bowling_alley',
+  'bus_station',
+  'campground',
+  'car_rental',
+  'casino',
+  'city_hall',
+  'library',
+  'primary_school',
+  'secondary_school',
+  'stadium',
+  'subway_station',
+  'train_station',
+  'transit_station',
+  'taxi_stand',
+  'zoo',
+  'rv_park',
+  'hair_care',
+  'movie_rental',
+  'physiotherapist',
+  'child_care_agency',
+  'preschool',
+  'kindergarten',
+  'driving_school',
+  'language_school',
+  'dance_school',
+  'music_school',
+  'art_school',
+  'sports_club',
+  'fitness_center',
+  'swimming_pool',
+  'golf_course',
+  'marina',
+  'ferry_terminal',
+  'heliport',
+  'medical_lab',
+  'clinic',
+  'nursing_home',
+  'warehouse',
+  'factory',
+  'industrial_park',
+  'coworking_space',
+  'office',
 ]);
 const NON_FOOD_NAME =
-  /\b(apparel|clothing|clothes|garments?|scarf|scarves|saree|sari|boutique|fashion|jewellery|jewelry|footwear|shoes?|sneakers?|furniture|electronics?|mobile shop|salon|spa|gym|pharmacy|opticals?|watch store|handbags?|cosmetics?|perfume)\b/i;
+  /\b(apparel|clothing|clothes|garments?|scarf|scarves|saree|sari|boutique|fashion|jewellery|jewelry|footwear|shoes?|sneakers?|furniture|electronics?|mobile shop|salon|spa|gym|pharmacy|opticals?|watch store|handbags?|cosmetics?|perfume|clinic|hospital|nursing home|school|college|university|academy|coaching|tuition|showroom|warehouse|factory|industries|traders|distributors|suppliers|logistics|transport|motors|automobiles?|tyres?|sanitary|tiles|marble|paints|electricals|hardware|studio|parlour|parlor|tattoo|piercing|laundry|dry clean|tailors?|alteration|printing|photocopy|xerox|stationery|bookstore|library|hostel|pg accommodation|guest house|banquet hall|marriage hall|community hall|club house|fitness|yoga|dance class|music class|car wash|petrol pump|fuel station|charging station|atm|bank|post office|police station|fire station|railway station|metro station|bus stand|airport)\b/i;
 // Professional services are never a food place and never the subject
 // of a food reel: hard-filter them out of match results entirely
 // (build 13: "MSA & Co. (Cost Accountants)" matched an MS Bar reel).
@@ -155,15 +201,49 @@ export const HARD_NON_FOOD_TYPES = new Set([
   'roofing_contractor', 'general_contractor', 'locksmith', 'painter',
   'car_repair', 'car_dealer', 'car_wash', 'gas_station', 'parking',
   'funeral_home', 'cemetery', 'police', 'fire_station', 'embassy',
+  'coworking_space',
+  'office',
+  'warehouse',
+  'factory',
+  'industrial_park',
+  'clinic',
+  'medical_lab',
+  'nursing_home',
+  'child_care_agency',
+  'preschool',
+  'kindergarten',
+  'driving_school',
+  'language_school',
+  'city_hall',
+  'library',
+  'primary_school',
+  'secondary_school',
+  'airport',
+  'bus_station',
+  'train_station',
+  'subway_station',
+  'transit_station',
+  'taxi_stand',
+  'ferry_terminal',
+  'heliport',
+  'car_rental',
+  'casino',
+  'stadium',
 ]);
 const HARD_NON_FOOD_NAME =
   /\b(accountants?|accounting|chartered|income tax|gst|tax consultants?|law firm|advocates?|solicitors?|insurance|real estate|consultants?|consultancy|corporate office|head office|registered office)\b/i;
+// Strong non-food suffix beats a generic food word in the name:
+// "Bar Council Office", "Kitchen Warehouse", "Cafe Insurance
+// Services" are not food places (name-similarity trap class).
+const STRONG_NON_FOOD_SUFFIX =
+  /\b(office|suppliers?|warehouse|showroom|tyres?|motors|clinic|academy|salon|furniture|studio|services|solutions|technologies|logistics|industries|traders|distributors|equipment|interiors|builders|developers|properties|enterprises office)\b/i;
 // Venue types that can HOST a restaurant (hotel rooftop etc.) — food
 // only with a food signal in name/caption, else uncertain.
 const VENUE_TYPES = new Set([
   'lodging', 'hotel', 'resort_hotel', 'tourist_attraction', 'museum',
   'park', 'movie_theater',
   'place_of_worship', 'church', 'mosque', 'hindu_temple', 'synagogue',
+  'night_club', 'banquet_hall', 'event_venue', 'wedding_venue',
 ]);
 const FOOD_NAME =
   /\b(restaurant|cafe|café|bakery|biryani|kebab|dhaba|eatery|kitchen|food|mishti|sweets?|gur|jaggery|chaat|momo|pizza|burger|coffee|tea|bar|pub|grill|diner|bistro|stall|market|grocery|supermarket|confection|patisserie|dessert|ice ?cream|rooftop|lounge|cocktail|brewery|tavern|speakeasy|brunch|dining|capella)\b/i;
@@ -197,6 +277,7 @@ export function foodAssessment(input: {
     return { food: true, reason: null, status: 'food', hardBlock: false, needsOverride: false };
   }
   if (types.some((t) => HARD_NON_FOOD_TYPES.has(t))
+    || STRONG_NON_FOOD_SUFFIX.test(name)
     || (HARD_NON_FOOD_NAME.test(name) && !FOOD_NAME.test(name))) {
     return { food: false, reason: NON_FOOD_POKE, status: 'nonfood', hardBlock: true, needsOverride: false };
   }

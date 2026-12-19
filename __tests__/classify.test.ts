@@ -225,3 +225,54 @@ test('b13: mergePlaceReels one row, both reels, latest first', () => {
   assert.equal((merged[0] as any).reels?.length, 2);
   assert.equal(merged[0].reel, 'https://www.instagram.com/reel/BBB/');
 });
+
+test('b13 holistic: every non-food category never pin-able', () => {
+  const cats: [string, string[]][] = [
+    ['Acme Accounting', ['accounting']], ['City Law Firm', ['lawyer']],
+    ['Prime Real Estate', ['real_estate_agency']], ['TechCorp Office', ['corporate_office']],
+    ['Kolkata Apparel', ['clothing_store']], ['Shoe Palace', ['shoe_store']],
+    ['Glow Salon', ['beauty_salon']], ['City Hospital', ['hospital']],
+    ['ABC School', ['primary_school']], ['XYZ University', ['university']],
+    ['Metro Station', ['subway_station']], ['City Library', ['library']],
+    ['Grand Casino', ['casino']], ['Fit Gym', ['gym']],
+    ['Medi Pharmacy', ['pharmacy']], ['Auto Motors', ['car_dealer']],
+    ['Petrol Pump', ['gas_station']], ['City Bank', ['bank']],
+    ['Kids Academy', ['kindergarten']], ['Smile Clinic', ['clinic']],
+    ['Store Warehouse', ['warehouse']], ['Travel World', ['travel_agency']],
+    ['Gold Jewellery', ['jewelry_store']], ['Home Furniture', ['furniture_store']],
+    ['Mobile World', ['cell_phone_store']], ['City Mall', ['shopping_mall']],
+    ['Airport Terminal', ['airport']], ['Stadium Gate', ['stadium']],
+  ];
+  for (const [name, types] of cats) {
+    const a = foodAssessment({ name, types, caption: 'best food reel Kolkata restaurant' });
+    assert.equal(a.food, false, `${name} ${types}`);
+    assert.equal(a.needsOverride, false, name);
+  }
+});
+
+test('b13 holistic: name-similarity traps with generic types', () => {
+  for (const name of [
+    'MSA & Co. Cost Accountants', 'Bar Council Office', 'Cafe Insurance Services',
+    'Restaurant Equipment Suppliers', 'Kitchen Warehouse', 'Food Court Showroom',
+    'Burger Tyres', 'Pizza Motors', 'Sushi Clinic', 'Ramen Academy',
+    'The Barbers Salon', 'Lounge Furniture', 'Rooftop Studio',
+  ]) {
+    const a = foodAssessment({ name, types: ['establishment', 'point_of_interest'] });
+    assert.equal(a.food, false, name);
+  }
+});
+
+test('b13 holistic: real food still passes every path', () => {
+  for (const [name, types] of [
+    ['MS Bar and Lounge', ['bar']], ['AltAir Capella', ['lodging']],
+    ['Flurys', ['bakery']], ['Chaat Stall', ['point_of_interest']],
+    ['Sreemanta Gurer Arat', ['store']], ['Cloud Kitchen Co', ['meal_delivery']],
+    ['Hotel Restaurant', ['lodging', 'restaurant']],
+    ['Rooftop Lounge', ['night_club']],
+  ] as [string, string[]][]) {
+    assert.equal(foodAssessment({ name, types }).food, true, name);
+  }
+  // Uncertain venue: override, never silent pin.
+  const u = foodAssessment({ name: 'The Grand Hotel', types: ['lodging'] });
+  assert.equal(u.needsOverride, true);
+});
