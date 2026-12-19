@@ -879,7 +879,7 @@ function AlertsPill({ on, onPress }: { on: boolean; onPress: () => void }) {
 function SectionTitle({ title, right }: { title: string; right?: ReactNode }) {
   return (
     <View style={styles.sectionTitle}>
-      <Text style={styles.sectionText}>{title}</Text>
+      <Text style={styles.sectionText} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.85}>{title}</Text>
       {right}
     </View>
   );
@@ -3062,7 +3062,7 @@ export default function App() {
             <Toggle on={alertsOn} onPress={toggleAlerts} />
           </View>
           <SectionTitle
-            title="My Places"
+            title="Places I've added"
             right={<Text style={styles.countRight}>{pinnedPlaces.length} saved</Text>}
           />
           {myCities.length > 0 && (
@@ -3744,7 +3744,7 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
     paddingHorizontal: 24, paddingTop: 18, paddingBottom: 4,
   },
   count: { color: C.textSub, fontSize: 14 },
-  countRight: { color: C.textDim, fontSize: 13 },
+  countRight: { color: C.textDim, fontSize: 13, flexShrink: 0, marginLeft: 12 },
   empty: { color: C.textSub, fontSize: 15, lineHeight: 22, paddingVertical: 8 },
   list: { paddingHorizontal: 24, paddingTop: 10, paddingBottom: TAB_BAR_H + 52 },
 
@@ -3809,7 +3809,7 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   sectionTitle: {
     flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14,
   },
-  sectionText: { color: C.text, fontSize: 20, fontWeight: '600', letterSpacing: -0.4 },
+  sectionText: { color: C.text, fontSize: 20, fontWeight: '600', letterSpacing: -0.4, flexShrink: 1 },
   seeAll: { color: C.accent, fontSize: 14, fontWeight: '600' },
 
   // Map

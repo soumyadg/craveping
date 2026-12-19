@@ -1,4 +1,5 @@
 // Opening hours from Google Places, via photo-proxy (live, session cache).
+import { fetchPlaceMeta } from './placeMeta';
 export type PlaceHours = {
   openNow: boolean | null;
   weekdayDescriptions: string[];
@@ -8,30 +9,11 @@ export type PlaceHours = {
   businessStatus: string | null;
 };
 
-const PROXY = (process.env.EXPO_PUBLIC_CRAVEPING_PHOTO_PROXY_URL
-  || 'https://bnqusyqyiwycpgflifwx.supabase.co/functions/v1/photo-proxy').replace(/\/$/, '');
-
 type HoursPlace = { name: string; lat: number; lng: number;
   address: string | null; googlePlaceId: string | null };
 
-const cache = new Map<string, Promise<PlaceHours | null>>();
-
 export function fetchHours(p: HoursPlace): Promise<PlaceHours | null> {
-  const key = p.googlePlaceId ?? `${p.name}|${p.lat}|${p.lng}`;
-  let hit = cache.get(key);
-  if (!hit) {
-    const q = new URLSearchParams(p.googlePlaceId
-      ? { googlePlaceId: p.googlePlaceId }
-      : { name: p.name, lat: String(p.lat), lng: String(p.lng), address: p.address ?? '' });
-    hit = fetch(`${PROXY}/photo?${q}`)
-      .then(async (r) => {
-        const j = await r.json().catch(() => null);
-        return (j?.hours ?? null) as PlaceHours | null;
-      })
-      .catch(() => null);
-    cache.set(key, hit);
-  }
-  return hit;
+  return fetchPlaceMeta(p).then((m) => m.hours);
 }
 
 const fmtTime = (hour: number, minute: number) => {

@@ -1,48 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Image, Linking, StyleSheet, Text, View } from 'react-native';
+import { fetchPlaceMeta, type PhotoMeta } from '../lib/placeMeta';
 
 // Google Places photos, loaded LIVE via a backend proxy — never copied,
 // stored, or cached to disk. The Google API key stays server-side; the app
 // only knows the proxy URL. Unset proxy / no photo / error => monogram.
-// Contract: see README.md "Google Places photos".
-const PROXY = (process.env.EXPO_PUBLIC_CRAVEPING_PHOTO_PROXY_URL || 'https://bnqusyqyiwycpgflifwx.supabase.co/functions/v1/photo-proxy').replace(/\/$/, '');
-
+// Fetch/fallback/retry rules live in lib/placeMeta.ts (shared with hours).
 export type PhotoPlace = {
   name: string; lat: number; lng: number;
   address: string | null; googlePlaceId: string | null;
 };
-type PhotoMeta = {
-  photoUrl: string;
-  authorName?: string | null;
-  authorProfileUrl?: string | null;
-  authorAvatarUrl?: string | null;
-  sourceUrl?: string | null; // link to the source photo on Google Maps
-};
-
-// Session-only in-memory cache (no disk/AsyncStorage): re-fetched each launch.
-const cache = new Map<string, Promise<PhotoMeta | null>>();
-
-function fetchPhoto(p: PhotoPlace): Promise<PhotoMeta | null> {
-  if (!PROXY) return Promise.resolve(null);
-  const key = p.googlePlaceId ?? `${p.name}|${p.lat}|${p.lng}`;
-  let hit = cache.get(key);
-  if (!hit) {
-    const q = new URLSearchParams(
-      p.googlePlaceId
-        ? { googlePlaceId: p.googlePlaceId }
-        : { name: p.name, lat: String(p.lat), lng: String(p.lng), address: p.address ?? '' },
-    );
-    hit = fetch(`${PROXY}/photo?${q}`)
-      .then(async (r) => {
-        if (!r.ok) return null;
-        const j = await r.json().catch(() => null);
-        return j?.photoUrl ? (j as PhotoMeta) : null;
-      })
-      .catch(() => null);
-    cache.set(key, hit);
-  }
-  return hit;
-}
 
 const initials = (name: string) =>
   name.replace(/[^A-Za-z ]/g, '').split(/\s+/).filter(Boolean).slice(0, 3)
@@ -54,13 +21,26 @@ export function PlacePhoto({
   const styles = makeStyles(dark);
   const [meta, setMeta] = useState<PhotoMeta | null>(null);
   const [failed, setFailed] = useState(false);
+  const retriedRef = useRef(false);
 
   useEffect(() => {
     let live = true;
-    fetchPhoto(place).then((m) => { if (live) setMeta(m); });
+    retriedRef.current = false;
+    fetchPlaceMeta(place).then((m) => { if (live) setMeta(m.photo); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [place.googlePlaceId, place.name]);
+  }, [place.googlePlaceId, place.name, place.lat, place.lng]);
+
+  // Image URL itself failed (expired/blocked): refetch fresh metadata
+  // once instead of sticking on the monogram for the whole session.
+  const onImageError = () => {
+    if (retriedRef.current) { setFailed(true); return; }
+    retriedRef.current = true;
+    fetchPlaceMeta(place, true).then((m) => {
+      if (m.photo && m.photo.photoUrl !== meta?.photoUrl) setMeta(m.photo);
+      else setFailed(true);
+    }).catch(() => setFailed(true));
+  };
 
   const box = { width, height, borderRadius: radius };
 
@@ -79,7 +59,7 @@ export function PlacePhoto({
         source={{ uri: meta.photoUrl }}
         style={[styles.photo, box]}
         resizeMode="cover"
-        onError={() => setFailed(true)}
+        onError={onImageError}
         accessibilityLabel={`Photo of ${place.name} from Google Maps`}
       />
       <View style={[styles.attribution, { width }]}>
