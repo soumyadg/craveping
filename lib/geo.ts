@@ -13,10 +13,13 @@ export const distKm = (aLat: number, aLng: number, bLat: number, bLng: number) =
   return 12742 * Math.asin(Math.sqrt(h));
 };
 
-// Display guard: simulator/far-away GPS (e.g. 12,569 km) must not show
-// as a distance. Only show km when the user is plausibly near that
-// place's city. NEVER sort by this: null beyond 100 km sorted as 0
-// once put London places first in Near me in Kolkata.
+// Display guard ONLY: a place on another continent must not show a
+// five-figure km distance on its card. This never discards the user's
+// GPS — a fix anywhere in the world is the user's real location
+// (build 14: the old >100km-from-Kolkata discard broke Stockholm,
+// Paris, Los Angeles, everywhere that is not Kolkata).
+// NEVER sort by this: null beyond 100 km sorted as 0 once put London
+// places first in Near me.
 export function displayKm(
   coords: LatLng | null | undefined,
   p: LatLng,
@@ -27,6 +30,47 @@ export function displayKm(
 }
 
 export const NEAR_RADIUS_KM = 50;
+
+// A GPS fix anywhere in the world is accepted as-is. Only malformed
+// fixes (NaN, out of range, the 0,0 null island) are rejected — never
+// a fix for being far from any particular city.
+export function acceptGpsFix(
+  lat: unknown, lng: unknown,
+): LatLng | null {
+  if (typeof lat !== 'number' || typeof lng !== 'number') return null;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+  if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+  if (lat === 0 && lng === 0) return null;
+  return { lat, lng };
+}
+
+// Route origin is the user's real GPS, wherever they are. No GPS =
+// null, and the caller must say so honestly — never substitute a
+// default city as if the user were standing there.
+export function routeOriginFromGps(
+  coords: LatLng | null | undefined,
+): LatLng | null {
+  return coords ? acceptGpsFix(coords.lat, coords.lng) : null;
+}
+
+// Nearest known city centre to a point, within maxKm, else null.
+// Used for the default Explore city (from GPS) and for labelling a
+// saved place's city from its own coordinates. No city is privileged:
+// centres come from the curated data, wherever the user is.
+export function nearestCity(
+  coords: LatLng | null | undefined,
+  centres: { city: string; lat: number; lng: number }[],
+  maxKm = 100,
+): string | null {
+  if (!coords || !acceptGpsFix(coords.lat, coords.lng)) return null;
+  let best: string | null = null;
+  let bestKm = Infinity;
+  for (const c of centres) {
+    const km = distKm(coords.lat, coords.lng, c.lat, c.lng);
+    if (Number.isFinite(km) && km < bestKm) { bestKm = km; best = c.city; }
+  }
+  return bestKm <= maxKm ? best : null;
+}
 
 // Near me = real distance from the user's actual location only,
 // within the radius, nearest first. Places with non-finite distance

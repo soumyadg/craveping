@@ -96,17 +96,94 @@ export function cityFromAddressComponents(
   return null;
 }
 
-// Fallback when only a formatted address exists: the segment before
-// the postcode/country, e.g. "..., Tokyo 100-0001, Japan" -> Tokyo.
+// Fallback when only a formatted address exists: the city segment
+// before the state/postcode/country, wherever in the world it is.
+// Handles "111 56 Stockholm, Sweden", "75004 Paris, France",
+// "Los Angeles, CA 90013, USA", "Kolkata, West Bengal 700016, India".
+const ADDRESS_COUNTRIES = new Set([
+  'india', 'japan', 'usa', 'united states', 'united states of america',
+  'uk', 'united kingdom', 'england', 'scotland', 'wales', 'france',
+  'canada', 'sweden', 'sverige', 'uae', 'united arab emirates',
+  'singapore', 'italy', 'italia', 'spain', 'germany', 'netherlands',
+  'australia', 'thailand', 'south korea', 'korea', 'china', 'hong kong',
+  'ireland', 'portugal', 'greece', 'turkey', 'türkiye', 'austria',
+  'czechia', 'czech republic', 'poland', 'hungary', 'denmark', 'norway',
+  'finland', 'belgium', 'switzerland', 'new zealand', 'south africa',
+  'brazil', 'mexico', 'argentina', 'chile', 'peru', 'colombia',
+  'indonesia', 'malaysia', 'vietnam', 'philippines', 'sri lanka',
+  'bangladesh', 'nepal', 'pakistan', 'qatar', 'saudi arabia', 'israel',
+  'egypt', 'morocco', 'kenya', 'nigeria', 'russia', 'ukraine', 'croatia',
+  'iceland', 'estonia', 'latvia', 'lithuania', 'slovakia', 'slovenia',
+  'romania', 'bulgaria', 'serbia', 'montenegro', 'albania', 'georgia',
+]);
+// City names recognised as a whole address segment, so a state segment
+// after the city ("Kolkata, West Bengal") never wins over the city.
+const ADDRESS_CITIES = [
+  'Kolkata', 'Mumbai', 'Delhi', 'New Delhi', 'Bengaluru', 'Chennai',
+  'Hyderabad', 'Pune', 'Jaipur', 'London', 'Paris', 'Stockholm',
+  'Gothenburg', 'Malmö', 'Uppsala', 'Los Angeles', 'New York',
+  'San Francisco', 'Chicago', 'Toronto', 'Rome', 'Milan', 'Florence',
+  'Venice', 'Naples', 'Barcelona', 'Madrid', 'Lisbon', 'Amsterdam',
+  'Berlin', 'Munich', 'Vienna', 'Prague', 'Budapest', 'Athens',
+  'Istanbul', 'Dubai', 'Singapore', 'Bangkok', 'Tokyo', 'Osaka',
+  'Seoul', 'Sydney', 'Melbourne', 'Copenhagen', 'Oslo', 'Helsinki',
+  'Dublin', 'Edinburgh', 'Manchester', 'Cardiff', 'Newport',
+];
+function cleanAddressSegment(part: string): string {
+  return part
+    .replace(/^\d{3}\s\d{2}\s+/, '') // Swedish postcode "111 56 Stockholm"
+    .replace(/^\d{4,6}\s+/, '') // "75004 Paris"
+    .replace(/\s+\d{3}\s\d{2}$/, '')
+    .replace(/\s+\d{4,6}(-\d{3,4})?$/, '') // "Tokyo 100-0001"
+    .replace(/\b[A-Z]{2}\s+\d{5}(-\d{4})?\b/g, '') // "CA 90013"
+    .replace(/\s+[A-Z]{2}$/, '') // Italian province "Roma RM"
+    .replace(/\b\d{3,}(-\d+)?\b/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 export function cityFromAddress(address: string | null | undefined): string | null {
   if (!address) return null;
-  if (/kolkata|calcutta/i.test(address)) return 'Kolkata';
   const parts = address.split(',').map((s) => s.trim()).filter(Boolean);
-  for (let i = parts.length - 1; i >= 0; i -= 1) {
-    const cleaned = parts[i].replace(/\b\d{3,}(-\d+)?\b/g, '').trim();
-    if (cleaned && !/^(india|japan|usa|united states|uk|united kingdom|france|canada|sweden|uae|singapore)$/i.test(cleaned)
-      && cleaned.split(' ').length <= 5 && !/\d/.test(cleaned)) return normalizeCity(cleaned);
+  const cleaned = parts.map(cleanAddressSegment);
+  for (const seg of cleaned) {
+    const hit = ADDRESS_CITIES.find((c) => seg.toLowerCase() === c.toLowerCase());
+    if (hit) return normalizeCity(hit);
   }
+  for (let i = cleaned.length - 1; i >= 0; i -= 1) {
+    const seg = cleaned[i];
+    if (!seg || ADDRESS_COUNTRIES.has(seg.toLowerCase())) continue;
+    if (/^[A-Z]{2}$/.test(seg)) continue; // US state code
+    if (/\d/.test(seg)) continue;
+    if (seg.split(' ').length > 4) continue;
+    // A street segment ("Kungsgatan 8" cleaned, "Park Street") is not
+    // a city; the city segment sits after it, so reverse order plus
+    // this guard keeps streets out when no city segment exists.
+    if (/\b(street|road|avenue|lane|drive|gatan|vägen|rue|via|strasse|straße)\b/i.test(seg)
+      && i < cleaned.length - 1) continue;
+    return normalizeCity(seg);
+  }
+  return null;
+}
+
+// The city a saved place belongs to, in priority order: the reel /
+// place's own detected city, then its address, then the nearest known
+// city to the PLACE's coordinates, then the user's GPS city. Never
+// the last-added place's city (build 14: a Rome pin made the next
+// Sweden place default to Rome), and never a hardcoded default.
+export function resolvePlaceCity(input: {
+  candidateCity?: string | null;
+  address?: string | null;
+  placeCity?: string | null;
+  gpsCity?: string | null;
+}): string | null {
+  const cand = normalizeCity(input.candidateCity);
+  if (cand && cand !== 'Other') return cand;
+  const fromAddress = cityFromAddress(input.address);
+  if (fromAddress && fromAddress !== 'Other') return fromAddress;
+  const place = normalizeCity(input.placeCity);
+  if (place && place !== 'Other') return place;
+  const gps = normalizeCity(input.gpsCity);
+  if (gps && gps !== 'Other') return gps;
   return null;
 }
 

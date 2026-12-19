@@ -1,7 +1,7 @@
 import { Component, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
-  ActivityIndicator, Alert, Animated, AppState, Dimensions, FlatList, Linking, Platform, Pressable, SafeAreaView, ScrollView,
+  ActivityIndicator, Alert, Animated, AppState, Dimensions, FlatList, Keyboard, Linking, Platform, Pressable, SafeAreaView, ScrollView,
   Image, PanResponder, StyleSheet, Text, TextInput, View,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -32,9 +32,10 @@ import {
   removeUserPin, signInWithEmail, signInWithProviderToken, supabase, supabaseConfigured, syncPinChange,
 } from './lib/backend';
 import type { MatchCandidate, ReelMatchPlace } from './lib/backend';
-import { dedupePlaces, mergePlaceReels, normalizeCity, placeDedupeKey, savedStateFor, NON_FOOD_POKE } from './lib/classify';
+import { cityFromAddress, dedupePlaces, mergePlaceReels, normalizeCity, placeDedupeKey, resolvePlaceCity, savedStateFor, NON_FOOD_POKE } from './lib/classify';
 import {
-  displayKm, distKm, nearMePlaces, sanitizeTrafficSegments, trafficSegmentPoints,
+  acceptGpsFix, displayKm, distKm, nearMePlaces, nearestCity, routeOriginFromGps,
+  sanitizeTrafficSegments, trafficSegmentPoints,
   routeProgress, isArrived, remainingCoordinates, travelledCoordinates,
   clipTrafficSegments, formatRemainingMinutes, OFF_ROUTE_KM,
 } from './lib/geo';
@@ -316,20 +317,45 @@ const MAP_AREAS = [
   { label: 'South Kolkata', lat: 22.51, lng: 88.365, dLat: 0.11, dLng: 0.11, minLat: 22.47, maxLat: 22.535, minLng: 88.32, maxLng: 88.41 },
   { label: 'North Kolkata', lat: 22.60, lng: 88.365, dLat: 0.11, dLng: 0.11, minLat: 22.575, maxLat: 22.64, minLng: 88.32, maxLng: 88.41 },
 ];
-const CITIES = ['Kolkata', 'London', 'Paris', 'Los Angeles', 'San Francisco', 'Stockholm', 'Toronto', 'Mumbai', 'Delhi', 'Bengaluru', 'New York'];
+// Curated cities, alphabetical — none is the default. The default
+// Explore city is whichever of these the user's GPS is nearest to.
+const CITIES = ['Bengaluru', 'Delhi', 'Kolkata', 'London', 'Los Angeles', 'Mumbai', 'New York', 'Paris', 'San Francisco', 'Stockholm', 'Toronto'];
+// Labelled map-view fallback ONLY, used when there is no GPS fix at
+// all, and always labelled on screen as such. It is never the user's
+// location, never a route origin, never Near me, never a default city.
+const FALLBACK_MAP = { lat: 22.5726, lng: 88.3639, label: 'Kolkata' };
 // Dynamic city tabs: curated cities above, plus any city a user adds
 // a reel from gets its own tab automatically, even with one place.
 const KNOWN_CITIES = ['New York', 'Kolkata', 'Paris', 'London', 'Toronto', 'Stockholm',
   'Los Angeles', 'San Francisco', 'Mumbai', 'Delhi', 'Bengaluru', 'Dubai', 'Singapore'];
 const cityOf = (p: Place): string => {
   if (p.city) return normalizeCity(p.city) ?? p.city;
+  const fromAddress = cityFromAddress(p.address);
+  if (fromAddress) return fromAddress;
   const hay = `${p.address ?? ''} ${p.area ?? ''}`.toLowerCase();
   const named = KNOWN_CITIES.find((c) => hay.includes(c.toLowerCase()));
   if (named) return named;
+  // The bundled Kolkata set carries no city field; identify it by its
+  // own coordinates. This labels data, it does not locate the user.
   if (p.lat > 22.3 && p.lat < 22.9 && p.lng > 88.1 && p.lng < 88.7) return 'Kolkata';
   if (p.lat > 40.4 && p.lat < 41.0 && p.lng > -74.3 && p.lng < -73.6) return 'New York';
   return 'Other';
 };
+// Average centre of each curated city, derived from the data itself —
+// used to pick the default city from GPS anywhere in the world.
+const CITY_CENTRES: { city: string; lat: number; lng: number }[] = (() => {
+  const acc = new Map<string, { lat: number; lng: number; n: number }>();
+  for (const pl of PLACES) {
+    const city = cityOf(pl);
+    if (city === 'Other') continue;
+    const a = acc.get(city) ?? { lat: 0, lng: 0, n: 0 };
+    a.lat += pl.lat; a.lng += pl.lng; a.n += 1;
+    acc.set(city, a);
+  }
+  return [...acc.entries()].map(([city, a]) => ({
+    city, lat: a.lat / a.n, lng: a.lng / a.n,
+  }));
+})();
 // Hide Google's own POI/business/transit recommendations and highway
 // shields (the 6 / 16 route markers); keep road names and area (locality)
 // labels so the map still reads like a city map. Shields are label *icons*,
@@ -481,8 +507,10 @@ const fmtDist = (km: number) => (km < 1 ? `${Math.round(km * 1000)} m` : `${km.t
 // still said 40 min / 17.4 km. No extra Google calls per update.
 const liveProgress = (route: RouteResult, coords: { lat: number; lng: number } | null) => {
   if (!coords) return null;
-  // Far-away/simulator fix: keep the route snapshot, don't snap nonsense.
-  if (distKm(coords.lat, coords.lng, route.destination.lat, route.destination.lng) > 100) return null;
+  // Sanity only, relative to THIS route (never to a city): a fix
+  // absurdly far beyond the route's own length cannot be snapped.
+  const farKm = distKm(coords.lat, coords.lng, route.destination.lat, route.destination.lng);
+  if (farKm > Math.max(150, route.distanceKm * 3)) return null;
   return routeProgress(route.coordinates, coords, route);
 };
 const metaLine = (p: Place) => [p.cuisines.join(' · '), p.area].filter(Boolean).join(' · ');
@@ -1094,7 +1122,7 @@ function Splash({ onDone }: { onDone: () => void }) {
 // First launch. Shown until "Get started", then remembered.
 function Intro({ onStart, theme }: { onStart: () => void; theme: ThemeName }) {
   const steps: [string, string][] = [
-    ['Share a reel', 'Instagram, Share, CravePing'],
+    ['Share a reel', 'Instagram Share → More → CravePing. Pin it in Favourites once and it stays up top.'],
     ['We pin the place', 'Matched to the restaurant'],
     ['Get pinged nearby', 'Within 1 km, only your pins'],
   ];
@@ -1106,7 +1134,7 @@ function Intro({ onStart, theme }: { onStart: () => void; theme: ThemeName }) {
           <Image source={theme === 'light' ? require('./assets/logo-light.png') : require('./assets/logo.png')} style={styles.introLogo} resizeMode="contain" />
           <Text style={styles.introTitle}>Save for the trip. Ping on the trip.</Text>
           <Text style={styles.introSub}>
-            Share food reels from anywhere. When you arrive in Kolkata and pass a saved place, CravePing pings you — reel attached.
+            Share food reels from anywhere. When you pass a saved place — in any city — CravePing pings you, reel attached.
           </Text>
         </View>
         <View style={styles.steps}>
@@ -1126,10 +1154,34 @@ function Intro({ onStart, theme }: { onStart: () => void; theme: ThemeName }) {
           <Pressable style={styles.btnLightWide} onPress={onStart}>
             <Text style={styles.btnLightText}>Get started</Text>
           </Pressable>
-          <Text style={styles.introNote}>Kolkata, London, Paris, New York and more live</Text>
+          <Text style={styles.introNote}>Stockholm, Paris, Los Angeles, Kolkata and more live</Text>
         </View>
       </View>
     </SafeAreaView>
+  );
+}
+
+// iOS decides share-sheet order — no app can force itself to the
+// front. What works: pin CravePing in Favourites once (20 seconds),
+// after which iOS keeps it up top and also moves it up with use.
+function ShareSheetGuide() {
+  const steps = [
+    'In Instagram, tap Share on a reel, then More (…)',
+    'Tap Edit (top right), then the green + next to CravePing',
+    'Tap Done — CravePing now sits in your Favourites, up top',
+  ];
+  return (
+    <View style={styles.infoCard}>
+      <Text style={styles.infoTitle}>Pin CravePing in the share sheet</Text>
+      {steps.map((step, i) => (
+        <Text key={step} style={styles.infoText}>{`${i + 1}. ${step}`}</Text>
+      ))}
+      <Text style={styles.infoText}>
+        Takes 20 seconds, once. iOS also moves CravePing up the list
+        the more you share to it. No luck? Copy the reel link and
+        paste it in Pin a reel — same result.
+      </Text>
+    </View>
   );
 }
 
@@ -1143,10 +1195,11 @@ export default function App() {
     webClientId: '701741965620-sdth1h2oehr0n8s2fqpm6cacmqtmot2g.apps.googleusercontent.com',
   });
   const [splash, setSplash] = useState(true);
-  const [source, setSource] = useState<'curated' | 'mine'>('mine');
+    // Build 14: CravePing Places first and selected by default.
+  const [source, setSource] = useState<'curated' | 'mine'>('curated');
   const [myCity, setMyCity] = useState<string | null>(null);
-  // Curated ("CravePing places") city is independent of My Places city:
-  // pinning a Rome reel must not hide Kolkata curated pins.
+  // Curated ("CravePing Places") city is independent of My Places city:
+  // pinning a Rome reel must not hide the curated pins near the user.
   const [curatedCity, setCuratedCity] = useState<string | null>(null);
   const [introSeen, setIntroSeen] = useState<boolean | null>(null);
   const [theme, setTheme] = useState<ThemeName>('dark');
@@ -1172,6 +1225,11 @@ export default function App() {
   const [openNowOnly, setOpenNowOnly] = useState(false);
   const [hoursById, setHoursById] = useState<Record<number, PlaceHours | null>>({});
   const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
+  // Honest location state: denied/unavailable is shown as such, with
+  // the labelled map fallback — never a faked user position.
+  const [locationState, setLocationState] =
+    useState<'unknown' | 'granted' | 'denied' | 'unavailable'>('unknown');
+  const [keyboardH, setKeyboardH] = useState(0);
   const [alertsOn, setAlertsOn] = useState(false);
   const [alertRadius, setAlertRadius] = useState(1000); // metres, default 1 km
   const [notifOn, setNotifOn] = useState(false);
@@ -1273,8 +1331,8 @@ export default function App() {
   pinsRef.current = pins;
   const mergedForRef = useRef<string | null>(null);
   const shareRef = useRef<any>(null);
-  // Hero map opens on the user's own city once location arrives
-  // (Kolkata fallback if denied); never fight panning/routing after.
+  // Hero map opens on the user's own location once GPS arrives,
+  // wherever in the world that is; never fight panning/routing after.
   const heroCentredRef = useRef(false);
   const mapTouchedRef = useRef(false);
 
@@ -1289,35 +1347,36 @@ export default function App() {
 
   // Cities present in My Places — tabs appear automatically per city.
   const myCities = useMemo(() => {
-    // Kolkata is always the default tab; every other city the user
-    // has added even one place in gets its own tab automatically.
-    const cities = [...new Set(['Kolkata', ...pinnedPlaces.map(cityOf)])];
-    return cities.sort((a, b) =>
-      a === 'Kolkata' ? -1 : b === 'Kolkata' ? 1 : a.localeCompare(b));
-  }, [pinnedPlaces]);
+    // Only cities the user actually has places in — no forced default
+    // tab. Nearest to the user's GPS first, else alphabetical.
+    const cities = [...new Set(pinnedPlaces.map(cityOf))].filter((c) => c !== 'Other');
+    if (!coords) return cities.sort((a, b) => a.localeCompare(b));
+    const centreOf = (city: string) =>
+      CITY_CENTRES.find((c) => c.city === city)
+      ?? pinnedPlaces.find((pl) => cityOf(pl) === city);
+    return cities.sort((a, b) => {
+      const ca = centreOf(a); const cb = centreOf(b);
+      const da = ca ? distKm(coords.lat, coords.lng, ca.lat, ca.lng) : Infinity;
+      const db = cb ? distKm(coords.lat, coords.lng, cb.lat, cb.lng) : Infinity;
+      return da - db;
+    });
+  }, [pinnedPlaces, coords]);
   const activeMyCity = myCity && myCities.includes(myCity) ? myCity : null;
-  const nearestCuratedCity = useMemo(() => {
-    if (!coords) return 'Kolkata';
-    let best = 'Kolkata'; let bestKm = Infinity;
-    for (const c of CITIES) {
-      const first = PLACES.find((p) => cityOf(p) === c);
-      if (!first) continue;
-      const km = distKm(coords.lat, coords.lng, first.lat, first.lng);
-      if (km < bestKm) { bestKm = km; best = c; }
-    }
-    return best;
-  }, [coords]);
-  const effectiveCuratedCity = curatedCity ?? nearestCuratedCity;
+  // Default curated city = nearest curated city to the user's real
+  // GPS (Stockholm in Stockholm, Paris in Paris, LA in LA). No GPS,
+  // or nowhere near a curated city = no default city at all.
+  const gpsCity = useMemo(() => nearestCity(coords, CITY_CENTRES, 100), [coords]);
+  const effectiveCuratedCity = curatedCity ?? gpsCity;
 
   const results = useMemo(() => {
     const words = norm(query).split(/\s+/).filter(Boolean);
     let list = [...PLACES, ...userPlaces].filter((p) => {
       if (source === 'mine' && !pins.includes(p.id) && p.id >= 0) return false;
       if (source === 'curated' && p.id < 0) return false;
-      if (source === 'curated' && cityOf(p) !== effectiveCuratedCity) return false;
+      if (source === 'curated' && effectiveCuratedCity && cityOf(p) !== effectiveCuratedCity) return false;
       if (source === 'mine' && activeMyCity && cityOf(p) !== activeMyCity) return false;
       if (cuisine && !p.cuisines.includes(cuisine)) return false;
-      if (area && (source === 'curated' ? effectiveCuratedCity : (activeMyCity ?? 'Kolkata')) === 'Kolkata') {
+      if (area && (source === 'curated' ? effectiveCuratedCity : activeMyCity) === 'Kolkata') {
         const z = MAP_AREAS.find((a) => a.label === area);
         if (z && (p.lat < z.minLat || p.lat > z.maxLat || p.lng < z.minLng || p.lng > z.maxLng)) return false;
       }
@@ -1338,8 +1397,8 @@ export default function App() {
     return list;
   }, [query, cuisine, area, creatorsOnly, hasReel, openNowOnly, hoursById, coords, source, pins, activeMyCity, effectiveCuratedCity, userPlaces]);
 
-  // Simulator/far-away GPS (e.g. 12,569 km) must not show as distance:
-  // only show km when the user is plausibly near that place's city.
+  // Display-only guard: don't print a five-figure km on a card for a
+  // place on another continent. The GPS itself is always accepted.
   const kmTo = (p: Place) => displayKm(coords, p);
 
   useEffect(() => {
@@ -1461,10 +1520,19 @@ export default function App() {
             // Same place pinned from 2 reels = 2 rows, one place.
             setUserPlaces(mergePlaceReels(rows.map((r, i) => ({
               id: -(i + 1), name: r.name, lat: r.lat, lng: r.lng,
-              reel: r.reel_url, area: normalizeCity(r.city), address: r.address,
+              reel: r.reel_url,
+              area: resolvePlaceCity({
+                candidateCity: r.city, address: r.address,
+                placeCity: nearestCity({ lat: r.lat, lng: r.lng }, CITY_CENTRES, 100),
+              }),
+              address: r.address,
               type: null, cuisines: r.cuisines ?? [],
               creatorsChoice: false, excluded: false,
-              googlePlaceId: r.google_place_id, city: normalizeCity(r.city),
+              googlePlaceId: r.google_place_id,
+              city: resolvePlaceCity({
+                candidateCity: r.city, address: r.address,
+                placeCity: nearestCity({ lat: r.lat, lng: r.lng }, CITY_CENTRES, 100),
+              }),
               reels: r.reel_url ? [r.reel_url] : [],
             }))));
           }).catch(() => {});
@@ -1485,16 +1553,50 @@ export default function App() {
     return () => listener.subscription.unsubscribe();
   }, []);
 
-  // Ask for location only after the intro, so the permission prompt doesn't cover it.
+  // Ask for location only after the intro, so the permission prompt
+  // doesn't cover it. A fix anywhere in the world is accepted as the
+  // user's real location; denied/unavailable is stated honestly and
+  // the map shows its labelled fallback view instead.
+  const requestLocation = useCallback(async (): Promise<{ lat: number; lng: number } | null> => {
+    try {
+      const { status: fg } = await Location.requestForegroundPermissionsAsync();
+      if (fg !== 'granted') {
+        setLocationState('denied');
+        setStatus(`Location off — map is showing ${FALLBACK_MAP.label}. Turn on location for places near you.`);
+        return null;
+      }
+      const pos = await Location.getCurrentPositionAsync({});
+      const fix = acceptGpsFix(pos.coords.latitude, pos.coords.longitude);
+      if (!fix) {
+        setLocationState('unavailable');
+        setStatus('Could not get your location yet — try again in a moment.');
+        return null;
+      }
+      setLocationState('granted');
+      setCoords(fix);
+      return fix;
+    } catch {
+      setLocationState('unavailable');
+      setStatus('Could not get your location yet — try again in a moment.');
+      return null;
+    }
+  }, []);
   useEffect(() => {
     if (introSeen !== true) return;
-    (async () => {
-      const { status: fg } = await Location.requestForegroundPermissionsAsync();
-      if (fg !== 'granted') { setStatus('Location off — showing all places.'); return; }
-      const pos = await Location.getCurrentPositionAsync({});
-      setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-    })().catch(() => setStatus('Could not get location.'));
-  }, [introSeen]);
+    requestLocation();
+  }, [introSeen, requestLocation]);
+
+  // Keyboard height, so destination typing lifts clear of the
+  // keyboard/sheet/tab bar instead of trapping suggestions under them.
+  useEffect(() => {
+    const show = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      (e) => setKeyboardH(e.endCoordinates?.height ?? 0));
+    const hide = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => setKeyboardH(0));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
 
   // Like Google Maps: screen stays awake while the map / a route /
   // navigation is open, and is released on other tabs.
@@ -1508,7 +1610,7 @@ export default function App() {
     if (!coords || heroCentredRef.current || mapTouchedRef.current || route || !mapRef.current) return;
     heroCentredRef.current = true;
     mapRef.current.animateToRegion(
-      { latitude: coords.lat, longitude: coords.lng, latitudeDelta: MAP_AREAS[0].dLat, longitudeDelta: MAP_AREAS[0].dLng },
+      { latitude: coords.lat, longitude: coords.lng, latitudeDelta: 0.12, longitudeDelta: 0.12 },
       800,
     );
   }, [coords, route, tab]);
@@ -1525,8 +1627,9 @@ export default function App() {
     let cancelled = false;
     let subscription: Location.LocationSubscription | null = null;
     const onFix = (fix: NavFix) => {
+      // Real GPS anywhere in the world drives navigation.
+      if (!acceptGpsFix(fix.lat, fix.lng)) return;
       const { lat, lng } = fix;
-      if (distKm(lat, lng, 22.5726, 88.3639) > 100) return; // simulator far fix
       const prev = carCamRef.current;
       let heading = fix.heading;
       if (heading < 0 && prev && distKm(prev.lat, prev.lng, lat, lng) * 1000 > 8) {
@@ -1605,10 +1708,8 @@ export default function App() {
     Location.watchPositionAsync(
       { accuracy: Location.Accuracy.Balanced, distanceInterval: 10, timeInterval: 2000 },
       (pos) => {
-        const lat = pos.coords.latitude;
-        const lng = pos.coords.longitude;
-        if (distKm(lat, lng, 22.5726, 88.3639) > 100) return;
-        setCoords({ lat, lng });
+        const fix = acceptGpsFix(pos.coords.latitude, pos.coords.longitude);
+        if (fix) { setCoords(fix); setLocationState('granted'); }
       },
     ).then((sub) => { if (cancelled) sub.remove(); else subscription = sub; }).catch(() => {});
     return () => { cancelled = true; subscription?.remove(); };
@@ -1634,7 +1735,10 @@ export default function App() {
     let subscription: Location.LocationSubscription | null = null;
     Location.watchPositionAsync(
       { accuracy: Location.Accuracy.Balanced, distanceInterval: 25 },
-      (pos) => setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude }),
+      (pos) => {
+        const fix = acceptGpsFix(pos.coords.latitude, pos.coords.longitude);
+        if (fix) { setCoords(fix); setLocationState('granted'); }
+      },
     ).then((s) => { if (cancelled) s.remove(); else subscription = s; }).catch(() => {});
     return () => { cancelled = true; subscription?.remove(); };
   }, [alertsOn]);
@@ -1650,15 +1754,16 @@ export default function App() {
   }, [auth]);
 
   const armGeofences = useCallback(async (pinIds: number[]) => {
-    // Arm the 20 nearest to where the user actually is; only fall back
-    // to Kolkata centre if no fix can be obtained at all.
-    let here = coords;
+    // Arm the 20 nearest to where the user actually is, anywhere.
+    // No fix = arm nothing and say so (-1); never pretend the user is
+    // in a default city.
+    let here = routeOriginFromGps(coords);
     if (!here) {
       const pos = await Location.getLastKnownPositionAsync().catch(() => null)
         ?? await Location.getCurrentPositionAsync({}).catch(() => null);
-      if (pos) here = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      if (pos) here = acceptGpsFix(pos.coords.latitude, pos.coords.longitude);
     }
-    here = here ?? { lat: 22.5726, lng: 88.3639 };
+    if (!here) return -1;
     const nearest20 = [...PLACES.filter((p) => pinIds.includes(p.id)), ...userPlaces]
       .sort((a, b) => distKm(here.lat, here.lng, a.lat, a.lng) - distKm(here.lat, here.lng, b.lat, b.lng))
       .slice(0, 20);
@@ -1713,9 +1818,11 @@ export default function App() {
       const n = await armGeofences(pins).catch(() => 0);
       setAlertsOn(true); AsyncStorage.setItem(ALERTS_KEY, '1').catch(() => {});
       setDismissedId(null);
-      setStatus(n
+      setStatus(n > 0
         ? `Passing alerts on — your nearest ${n} pins, within ${alertRadius >= 1000 ? `${alertRadius / 1000} km` : `${alertRadius} m`}, even in the background.`
-        : 'Passing alerts on — pin places and they will ping you in the background.');
+        : n < 0
+          ? 'Passing alerts on — they arm as soon as your location is available.'
+          : 'Passing alerts on — pin places and they will ping you in the background.');
     } catch {
       setAlertsOn(false);
       setStatus('Could not turn alerts on. Check Location: Always + Notifications.');
@@ -1849,10 +1956,11 @@ export default function App() {
     if (!validPaste || matchBusy) return;
     setMatchBusy(true); setMatchMsg(''); setCandidates([]); setMatchPlaces([]); setPinnedMatchKeys([]); setManualMode(false);
     try {
+      // No city bias: the reel's own detected city wins. Sending the
+      // last-added place's city here made a Sweden reel match as Rome.
       const r = await matchReel({
         reelUrl: paste.trim(),
         hint: reelHint.trim() || undefined,
-        city: activeMyCity ?? undefined,
         lat: coords?.lat, lng: coords?.lng,
       });
       setMatchedReelUrl(r.reelUrl);
@@ -1889,7 +1997,6 @@ export default function App() {
     try {
       const found = await searchPlaceCandidates({
         query: manualQuery.trim(),
-        city: activeMyCity ?? undefined,
         lat: coords?.lat, lng: coords?.lng,
       });
       setCandidates(found);
@@ -1923,9 +2030,19 @@ export default function App() {
     }
     const reelUrl = currentReelUrl();
     const localId = -(100000 + Math.floor(Math.random() * 800000) + 1);
+    // City from the reel/place itself first (Sweden -> Stockholm),
+    // then its address, then nearest city to the place, then GPS
+    // city. Never the previously added place's city.
+    const resolvedCity = resolvePlaceCity({
+      candidateCity: c.city,
+      address: c.address,
+      placeCity: nearestCity({ lat: c.lat, lng: c.lng }, CITY_CENTRES, 100),
+      gpsCity,
+    });
+    const candidate = { ...c, city: resolvedCity };
     let place: Place;
     if (auth?.backend) {
-      const row = await saveUserPin(auth.userId, c, reelUrl, manualMode ? 'manual' : 'shared_reel', override);
+      const row = await saveUserPin(auth.userId, candidate, reelUrl, manualMode ? 'manual' : 'shared_reel', override);
       place = {
         id: localId, name: row.name,
         lat: row.lat, lng: row.lng, reel: row.reel_url,
@@ -1938,10 +2055,10 @@ export default function App() {
       // DEV/local login: keep on-device only, no sync.
       place = {
         id: localId, name: c.name,
-        lat: c.lat, lng: c.lng, reel: reelUrl, area: normalizeCity(c.city),
+        lat: c.lat, lng: c.lng, reel: reelUrl, area: resolvedCity,
         address: c.address, type: null, cuisines: [],
         creatorsChoice: false, excluded: false,
-        googlePlaceId: c.googlePlaceId, city: normalizeCity(c.city),
+        googlePlaceId: c.googlePlaceId, city: resolvedCity,
         reels: reelUrl ? [reelUrl] : [], foodOverride: override,
       };
     }
@@ -2155,15 +2272,16 @@ export default function App() {
     return (
       <View>
         <View style={styles.sourceToggle}>
+          {/* Build 14: CravePing Places first (and default), My Places second. */}
+          <Pressable
+            style={[styles.sourceBtn, source === 'curated' && styles.sourceBtnOn]}
+            onPress={() => setSource('curated')}>
+            <Text style={[styles.sourceText, source === 'curated' && styles.sourceTextOn]}>CravePing Places</Text>
+          </Pressable>
           <Pressable
             style={[styles.sourceBtn, source === 'mine' && styles.sourceBtnOn]}
             onPress={() => setSource('mine')}>
             <Text style={[styles.sourceText, source === 'mine' && styles.sourceTextOn]}>My Places</Text>
-          </Pressable>
-          <Pressable
-            style={[styles.sourceBtn, source === 'curated' && styles.sourceBtnOn]}
-            onPress={() => setSource('curated')}>
-            <Text style={[styles.sourceText, source === 'curated' && styles.sourceTextOn]}>CravePing places</Text>
           </Pressable>
         </View>
         {showCities && source === 'mine' && myCities.length > 0 && (
@@ -2186,7 +2304,13 @@ export default function App() {
   function renderExplore() {
     return (
       <View style={styles.flex}>
-        {headerFor(`Explore ${source === 'curated' ? effectiveCuratedCity : (activeMyCity ?? 'Kolkata')} — one bite at a time.`)}
+        {headerFor(source === 'curated'
+          ? (effectiveCuratedCity
+            ? `Explore ${effectiveCuratedCity} — one bite at a time.`
+            : 'Explore places — one bite at a time.')
+          : (activeMyCity
+            ? `Explore ${activeMyCity} — one bite at a time.`
+            : 'Explore your places — one bite at a time.'))}
         <View style={styles.pad}>
           <SearchCard value={query} onChange={setQuery} onMenu={() => setMenuOpen(!menuOpen)} menuOpen={menuOpen} />
         </View>
@@ -2200,6 +2324,7 @@ export default function App() {
                 <Chip key={c} label={c} on={cuisine === c} onPress={() => setCuisine(cuisine === c ? null : c)} />
               ))}
             </View>
+            {(source === 'curated' ? effectiveCuratedCity : activeMyCity) === 'Kolkata' && (<>
             <Text style={styles.sectionLabel}>Area</Text>
             <View style={styles.wrapRow}>
               <Chip label="All Kolkata" on={!area} onPress={() => setArea(null)} />
@@ -2208,6 +2333,7 @@ export default function App() {
                   onPress={() => setArea(area === a.label ? null : a.label)} />
               ))}
             </View>
+            </>)}
             <Text style={styles.sectionLabel}>Show</Text>
             <View style={styles.wrapRow}>
               <Chip label="Creator's Choice" on={creatorsOnly} onPress={() => setCreatorsOnly(!creatorsOnly)} />
@@ -2224,8 +2350,17 @@ export default function App() {
         ) : (
           <>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.quickScroll} contentContainerStyle={styles.quickRow}>
-              {[...CITIES, ...myCities.filter((c) => !CITIES.includes(c))].map((c) => (
-                <Chip key={c} label={c} on={(source === 'curated' ? effectiveCuratedCity : (activeMyCity ?? 'Kolkata')) === c}
+              {[...CITIES, ...myCities.filter((c) => !CITIES.includes(c))]
+                .sort((a, b) => {
+                  if (!coords) return a.localeCompare(b);
+                  const ca = CITY_CENTRES.find((x) => x.city === a);
+                  const cb = CITY_CENTRES.find((x) => x.city === b);
+                  const da = ca ? distKm(coords.lat, coords.lng, ca.lat, ca.lng) : Infinity;
+                  const db = cb ? distKm(coords.lat, coords.lng, cb.lat, cb.lng) : Infinity;
+                  return da - db;
+                })
+                .map((c) => (
+                <Chip key={c} label={c} on={(source === 'curated' ? effectiveCuratedCity : activeMyCity) === c}
                   onPress={() => {
                     if (CITIES.includes(c)) { setSource('curated'); setCuratedCity(c); }
                     else { setSource('mine'); setMyCity(c); }
@@ -2283,44 +2418,63 @@ export default function App() {
       setRouteMsg(msg);
       return;
     }
-    // No GPS fix, or a far-away fix (simulator default location is
-    // outside Kolkata): route from New Town instead, and say so plainly.
-    const KOLKATA = { lat: 22.5726, lng: 88.3639 };
-    const usingFallback = !coords || distKm(coords.lat, coords.lng, KOLKATA.lat, KOLKATA.lng) > 100;
-    const origin = usingFallback ? { lat: 22.5874, lng: 88.5001 } : coords;
+    // Origin is the user's real GPS, anywhere in the world. No GPS =
+    // ask once more, then say so honestly — never route from a
+    // default city as if the user were standing there (build 14:
+    // Stockholm GPS was discarded and routed from New Town).
+    let origin = routeOriginFromGps(coords);
+    if (!origin) origin = await requestLocation();
+    if (!origin) {
+      const msg = locationState === 'denied'
+        ? 'Location is off, so CravePing cannot route from where you are. Turn on location in Settings, then try again.'
+        : 'Could not get your location yet, so there is no route start. Try again in a moment.';
+      if (!opts?.autoReroute) { setRoute(null); setNavigating(false); setRouteError(msg); }
+      setRouteMsg(msg);
+      return;
+    }
     setRouteLoading(true);
     setRouteError('');
-    setRouteMsg(usingFallback
-      ? 'Routing from New Town…'
-      : `Finding route to ${destination}…`);
+    setRouteMsg(`Finding route to ${destination}…`);
+    const routeBody = JSON.stringify({
+      origin,
+      destination,
+      stops: stopTexts,
+      maxDetourMinutes: 20,
+      // Nearest-to-origin first, wherever the origin is, so the
+      // 250-candidate cap keeps the places actually on the way.
+      // Own saved-reel places (userPlaces) must be candidates too.
+      places: [...PLACES, ...userPlaces]
+        .sort((a, b) => distKm(origin.lat, origin.lng, a.lat, a.lng)
+          - distKm(origin.lat, origin.lng, b.lat, b.lng))
+        .slice(0, 250)
+        .map((pl) => ({ id: pl.id, lat: pl.lat, lng: pl.lng })),
+    });
     try {
-      const res = await fetch(ROUTE_PROXY_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          origin,
-          destination,
-          stops: stopTexts,
-          // Ask for up to 10 so the 2/5/10 chips can filter locally
-          // without another (paid) Routes call per chip tap.
-          maxDetourMinutes: 20,
-          // Nearest-to-origin first: PLACES order is Kolkata then
-          // cities, so a plain slice(0, 250) silently dropped every
-          // Delhi/Bengaluru/New York place (290 active > 250 cap).
-          // Own saved-reel places (userPlaces) must be candidates too.
-          places: [...PLACES, ...userPlaces]
-            .sort((a, b) => distKm(origin.lat, origin.lng, a.lat, a.lng)
-              - distKm(origin.lat, origin.lng, b.lat, b.lng))
-            .slice(0, 250)
-            .map((p) => ({ id: p.id, lat: p.lat, lng: p.lng })),
-        }),
-      });
-      const data = await res.json().catch(() => null);
+      // Retry once on a transient failure (network drop / 5xx /
+      // route_failed); a real destination_not_found is not retried.
+      let res: Response | null = null;
+      let data: any = null;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          res = await fetch(ROUTE_PROXY_URL, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: routeBody,
+          });
+          data = await res.json().catch(() => null);
+        } catch {
+          res = null; data = null;
+        }
+        const transient = !res || res.status >= 500 || data?.error === 'route_failed';
+        if (!transient || attempt === 1) break;
+        await new Promise((r) => setTimeout(r, 700));
+      }
+      if (!res) throw new Error('route network failure');
       if (!res.ok || !data?.destination || !Array.isArray(data?.coordinates)) {
         // Never leave the old route silently on screen: clear it and
         // show the error on the map itself.
         const msg = data?.error === 'destination_not_found'
-          ? `Could not find “${data?.stop ?? destination}”. Try adding the area, e.g. “${data?.stop ?? destination}, Kolkata”.`
+          ? `Could not find “${data?.stop ?? destination}”. Try adding the area or city.`
           : 'Could not get that route just now. Check your connection and try again.';
         // Auto-reroute failure keeps the previous route on screen.
         if (!opts?.autoReroute) { setRoute(null); setNavigating(false); setRouteError(msg); }
@@ -2338,7 +2492,7 @@ export default function App() {
       }
       offRouteCountRef.current = 0;
       setSelectedId(null);
-      setRouteMsg(usingFallback ? 'Routed from New Town.' : '');
+      setRouteMsg('');
       setStatus(opts?.autoReroute
         ? `Rerouted to ${result.destination.name} · ${Math.round(result.durationMinutes)} min`
         : `Route to ${result.destination.name} · ${Math.round(result.durationMinutes)} min`);
@@ -2533,8 +2687,12 @@ export default function App() {
       if (q.length < 2) { setSuggestions(null); return; }
       const words = norm(q).split(/\s+/).filter(Boolean);
       const local: Suggestion[] = [...PLACES, ...userPlaces]
-        .filter((pl) => words.every((w) => norm(`${pl.name} ${pl.area ?? ''}`).includes(w)))
-        .slice(0, 5)
+        .filter((pl) => words.every((w) => norm(`${pl.name} ${pl.area ?? ''} ${cityOf(pl)}`).includes(w)))
+        .sort((a, b) => (coords
+          ? distKm(coords.lat, coords.lng, a.lat, a.lng)
+            - distKm(coords.lat, coords.lng, b.lat, b.lng)
+          : a.name.localeCompare(b.name)))
+        .slice(0, 8)
         .map((pl) => ({
           main: pl.name,
           secondary: [pl.area, pl.address].filter(Boolean).join(' · '),
@@ -2553,14 +2711,16 @@ export default function App() {
               return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
             });
           }
-          const origin = coords && distKm(coords.lat, coords.lng, 22.5726, 88.3639) <= 100
-            ? coords : { lat: 22.5726, lng: 88.3639 };
+          // Bias by the user's real GPS wherever they are; no GPS =
+          // no bias at all, never a default city.
+          const origin = routeOriginFromGps(coords);
           const res = await fetch(ROUTE_PROXY_URL, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               action: 'autocomplete', input: q,
-              sessionToken: suggestSession.current, origin,
+              sessionToken: suggestSession.current,
+              ...(origin ? { origin } : {}),
             }),
           });
           const data = await res.json().catch(() => null);
@@ -2571,13 +2731,14 @@ export default function App() {
           // CravePing places first (they carry exact coordinates);
           // Google fills the rest, deduped by name.
           const seen = new Set(local.map((x) => norm(x.main)));
-          const items = [...local, ...google.filter((x) => !seen.has(norm(x.main)))].slice(0, 6);
+          const items = [...local, ...google.filter((x) => !seen.has(norm(x.main)))].slice(0, 10);
           if (items.length) setSuggestions({ stop: stopIndex, items });
         } catch { /* local suggestions stay */ }
       }, 250);
     };
 
     const pickSuggestion = (stopIndex: number, item: Suggestion) => {
+      Keyboard.dismiss();
       const value: StopInput = item.lat != null && item.lng != null
         ? { name: item.main, lat: item.lat, lng: item.lng }
         : item.text;
@@ -2591,7 +2752,11 @@ export default function App() {
 
     const suggestionList = (stopIndex: number) => (
       suggestions && suggestions.stop === stopIndex && suggestions.items.length > 0 ? (
-        <View style={styles.suggestBox}>
+        <ScrollView
+          style={[styles.suggestBox, { maxHeight: keyboardH ? 240 : 320 }]}
+          keyboardShouldPersistTaps="always"
+          nestedScrollEnabled
+          showsVerticalScrollIndicator>
           {suggestions.items.map((item, k) => (
             <Pressable key={`${item.text}-${k}`} style={styles.suggestRow}
               onPress={() => pickSuggestion(stopIndex, item)}
@@ -2605,7 +2770,7 @@ export default function App() {
               </View>
             </Pressable>
           ))}
-        </View>
+        </ScrollView>
       ) : null
     );
 
@@ -2669,7 +2834,7 @@ export default function App() {
       setMapHeading(0);
     };
     const recentre = () => {
-      const c = coords && distKm(coords.lat, coords.lng, 22.5726, 88.3639) <= 100
+      const c = coords
         ? { latitude: coords.lat, longitude: coords.lng }
         : route?.coordinates[0];
       if (c) {
@@ -2755,10 +2920,11 @@ export default function App() {
                 : tabTopOffset + routeSheetH + 6,
           }}
           initialRegion={{
-            latitude: MAP_AREAS[0].lat, longitude: MAP_AREAS[0].lng,
-            latitudeDelta: MAP_AREAS[0].dLat, longitudeDelta: MAP_AREAS[0].dLng,
+            // Labelled fallback view until GPS arrives (see pill below).
+            latitude: FALLBACK_MAP.lat, longitude: FALLBACK_MAP.lng,
+            latitudeDelta: 0.12, longitudeDelta: 0.12,
           }}
-          onPress={() => setSelectedId(null)}
+          onPress={() => { setSelectedId(null); Keyboard.dismiss(); }}
           onPanDrag={() => { mapTouchedRef.current = true; }}
           onRegionChangeComplete={() => { mapRef.current?.getCamera().then((c) => setMapHeading(c.heading ?? 0)).catch(() => undefined); }}
         >
@@ -2817,7 +2983,7 @@ export default function App() {
           ))}
           {route && navigating && (
             <Marker
-              coordinate={coords && distKm(coords.lat, coords.lng, 22.5726, 88.3639) <= 100
+              coordinate={coords
                 ? { latitude: coords.lat, longitude: coords.lng }
                 : route.coordinates[0]}
               anchor={{ x: 0.5, y: 0.5 }}
@@ -2884,7 +3050,9 @@ export default function App() {
               </Pressable>
             </View>
 
-            <View style={styles.heroCentre} pointerEvents="box-none">
+            <View
+              style={[styles.heroCentre, keyboardH ? { top: '10%' } : null]}
+              pointerEvents="box-none">
               <Text style={styles.heroTitle}>Where to?</Text>
               <View style={styles.heroSubPill}><Text style={styles.heroSub} numberOfLines={1} adjustsFontSizeToFit>Type a destination, use it like Google Maps</Text></View>
               {stops.map((stop, i) => (
@@ -2897,7 +3065,9 @@ export default function App() {
                     placeholder={i === 0 ? 'Search destination' : `Stop ${'ABCD'[i]}`}
                     placeholderTextColor={C.textDim}
                     returnKeyType="go"
-                    onSubmitEditing={() => startRoute()}
+                    autoCapitalize="words"
+                    autoCorrect={false}
+                    onSubmitEditing={() => { Keyboard.dismiss(); startRoute(); }}
                   />
                   {stops.length > 1 ? (
                     <Pressable hitSlop={10} onPress={() => removeStop(i)}
@@ -2932,10 +3102,25 @@ export default function App() {
               {!!routeMsg && <Text style={styles.heroMsg}>{routeMsg}</Text>}
             </View>
 
+            {!keyboardH && (
             <View style={[styles.heroLower, { bottom: tabTopOffset + 18 }]} pointerEvents="box-none">
+              {!coords && locationState !== 'unknown' && (
+                <Pressable
+                  style={styles.locationPill}
+                  onPress={() => (locationState === 'denied'
+                    ? Linking.openSettings() : requestLocation())}
+                  accessibilityRole="button"
+                  accessibilityLabel="Turn on location">
+                  <Text style={styles.locationPillText}>
+                    {locationState === 'denied'
+                      ? `Location off — map showing ${FALLBACK_MAP.label}. Tap to turn on location for places near you.`
+                      : `Location unavailable — map showing ${FALLBACK_MAP.label}. Tap to try again.`}
+                  </Text>
+                </Pressable>
+              )}
               {sourceToggle(true, false)}
-
             </View>
+            )}
           </>
         ) : (
         <View style={styles.mapTop} pointerEvents="box-none">
@@ -2949,7 +3134,9 @@ export default function App() {
               placeholder={i === 0 ? 'Where to? Search destination' : `Stop ${'ABCD'[i]}`}
               placeholderTextColor={C.textDim}
               returnKeyType="go"
-              onSubmitEditing={() => startRoute()}
+              autoCapitalize="words"
+              autoCorrect={false}
+              onSubmitEditing={() => { Keyboard.dismiss(); startRoute(); }}
             />
             {stops.length > 1 ? (
               <Pressable hitSlop={10} onPress={() => removeStop(i)}
@@ -3147,7 +3334,7 @@ export default function App() {
   function renderPins() {
     return (
       <ScrollView contentContainerStyle={styles.scrollPad} showsVerticalScrollIndicator={false}>
-        {headerFor('Saved from anywhere. Pinned in Kolkata.')}
+        {headerFor('Saved from anywhere. Pinged when you pass by.')}
         <View style={styles.pad}>
           <View style={styles.tripCard}>
             <View style={styles.flex}>
@@ -3200,7 +3387,7 @@ export default function App() {
             </View>
             <View style={styles.flex}>
               <Text style={styles.profileName}>Your CravePing</Text>
-              <Text style={styles.profileSub}>Kolkata trip · {pins.length} pins saved</Text>
+              <Text style={styles.profileSub}>{pins.length} pins saved</Text>
             </View>
           </View>
           <View style={styles.rows}>
@@ -3260,6 +3447,7 @@ export default function App() {
             />
             <Row title="Terms & Privacy" sub="craveping.com/privacy" chevron onPress={() => Linking.openURL('https://craveping.com/privacy')} />
           </View>
+          <ShareSheetGuide />
           <Pressable style={styles.signOut} onPress={signOut}>
             <Text style={styles.signOutText}>Sign out</Text>
           </Pressable>
@@ -3405,7 +3593,7 @@ export default function App() {
           </Pressable>
           <Text style={styles.detailLead}>Reel-checked by real food lovers.</Text>
           <Text style={styles.detailSub}>
-            Save it from anywhere. CravePing pings you when you're passing by in Kolkata.
+            Save it from anywhere. CravePing pings you when you're passing by, in any city.
           </Text>
           <PhotoAttributionFooter dark={theme === 'dark'} />
         </ScrollView>
@@ -3427,14 +3615,15 @@ export default function App() {
     }
 
     if (s.k === 'nearest') {
-      // Near me = real distance from the user's actual location only.
-      // Never sort by kmTo(): it returns null beyond 100 km (display
-      // guard), and null-as-0 put London places first in Kolkata.
+      // Near me = CravePing Places + the user's own places within
+      // 50 km of their real GPS, wherever in the world they are
+      // (Stockholm shows Stockholm, Paris shows Paris, LA shows LA).
+      // No GPS = honest prompt, never another city's places.
       const NEAR_RADIUS_KM = 50;
-      const pool = source === 'mine' ? pinnedPlaces : PLACES;
+      const pool = dedupePlaces([...PLACES, ...pinnedPlaces]);
       const nearList = coords
         ? nearMePlaces(pool, coords, NEAR_RADIUS_KM).map((x) => x.p)
-        : pool.filter((p) => cityOf(p) === 'Kolkata');
+        : [];
       return (
         <ScrollView contentContainerStyle={styles.scrollPad} showsVerticalScrollIndicator={false}>
           {headerFor('Nearest first, around you.')}
@@ -3442,18 +3631,33 @@ export default function App() {
             <SubTop
               title="Near me"
               sub={coords
-                ? `Within ${NEAR_RADIUS_KM} km of you, nearest first.`
-                : 'Location off — showing Kolkata places. Turn on location for places near you.'}
+                ? `CravePing Places and your places within ${NEAR_RADIUS_KM} km of you, nearest first.`
+                : 'Turn on location to see places near you.'}
               onBack={back}
               right={<AlertsPill on={alertsOn} onPress={toggleAlerts} />}
             />
-            {nearList.length
+            {!coords ? (
+              <>
+                <Text style={styles.empty}>
+                  {locationState === 'denied'
+                    ? 'Location is off for CravePing, so Near me cannot tell where you are.'
+                    : 'CravePing could not get your location yet.'}
+                </Text>
+                <Pressable
+                  style={styles.btnLightWide}
+                  onPress={() => (locationState === 'denied'
+                    ? Linking.openSettings() : requestLocation())}
+                  accessibilityRole="button" accessibilityLabel="Turn on location">
+                  <Text style={styles.btnLightText}>
+                    {locationState === 'denied' ? 'Open Settings' : 'Try location again'}
+                  </Text>
+                </Pressable>
+              </>
+            ) : nearList.length
               ? nearList.map(cardFor)
               : (
                 <Text style={styles.empty}>
-                  {source === 'mine'
-                    ? `None of your places are within ${NEAR_RADIUS_KM} km of you yet. Pin a reel nearby, or switch to CravePing places.`
-                    : `No CravePing places within ${NEAR_RADIUS_KM} km of you yet.`}
+                  {`No CravePing Places or saved places within ${NEAR_RADIUS_KM} km of you yet. Save a reel from around here and it will show up.`}
                 </Text>
               )}
             <PhotoAttributionFooter dark={theme === 'dark'} />
@@ -3545,6 +3749,10 @@ export default function App() {
           {headerFor('Save a reel for your trip.')}
           <View style={styles.pad}>
             <SubTop title="Pin a reel" sub="Share from Instagram, or paste the link here." onBack={back} />
+            <Text style={styles.matchLabel}>Paste a reel link</Text>
+            <Text style={styles.hint}>
+              Fastest fallback: in Instagram tap Share → Copy link, then paste it here.
+            </Text>
             <View style={styles.pasteCard}>
               <TextInput
                 ref={shareRef}
@@ -3662,6 +3870,7 @@ export default function App() {
                 </Pressable>
               </>
             )}
+            <ShareSheetGuide />
             <View style={styles.infoCard}>
               <Text style={styles.infoTitle}>How sharing works</Text>
               <Text style={styles.infoText}>
@@ -3689,7 +3898,9 @@ export default function App() {
     }
     return (
       <ScrollView contentContainerStyle={styles.scrollPad} showsVerticalScrollIndicator={false}>
-        {headerFor(p.city && p.city !== 'Kolkata' ? `You're all set for ${p.city}.` : "You're all set for Kolkata.")}
+        {headerFor((p.city ?? cityOf(p)) && (p.city ?? cityOf(p)) !== 'Other'
+          ? `You're all set for ${p.city ?? cityOf(p)}.`
+          : "You're all set.")}
         <View style={styles.pad}>
           <View style={styles.doneWrap}>
             <View style={styles.doneCircle}>
@@ -4066,6 +4277,12 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   heroDetourText: { color: C.text, fontSize: 16, fontWeight: '700' },
   heroDetourTextOn: { color: C.onAccent },
   heroLower: { position: 'absolute', left: 24, right: 24, bottom: 18 },
+  locationPill: {
+    alignSelf: 'center', marginBottom: 12, paddingHorizontal: 16, paddingVertical: 9,
+    borderRadius: 999, backgroundColor: 'rgba(20,16,12,0.88)',
+    borderWidth: 1, borderColor: 'rgba(245,230,200,0.35)',
+  },
+  locationPillText: { color: '#f5e6c8', fontSize: 13, fontWeight: '600', textAlign: 'center' },
   heroLinks: { flexDirection: 'row', justifyContent: 'center', gap: 12, marginTop: 14 },
   heroQuickTop: {
     position: 'absolute', top: 66, left: 24, flexDirection: 'row', gap: 8,

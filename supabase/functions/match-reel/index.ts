@@ -28,7 +28,8 @@
 
 const GOOGLE_KEY = Deno.env.get("GOOGLE_PLACES_API_KEY") ?? "";
 const PLACES_BASE = "https://places.googleapis.com/v1";
-const KOLKATA = { latitude: 22.5726, longitude: 88.3639 };
+// No default city anywhere (build 14): the reel's detected city wins,
+// then the user's GPS bias; a place's own city labels its tab.
 
 const corsHeaders: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -218,6 +219,8 @@ const KNOWN_CITIES = [
   "Tokyo", "Osaka", "Kyoto", "Seoul", "Hong Kong", "Sydney", "Melbourne",
   "Chicago", "Boston", "Seattle", "Austin", "Miami", "Las Vegas",
   "Copenhagen", "Oslo", "Helsinki", "Dublin", "Edinburgh", "Manchester",
+  "Gothenburg", "Malmö", "Uppsala", "Reykjavik", "Tallinn", "Riga",
+  "Vilnius", "Warsaw", "Kraków", "Zagreb", "Ljubljana", "Bucharest",
   "Birmingham", "Newport", "Cardiff", "Bristol", "Leeds", "Glasgow",
 ];
 
@@ -650,7 +653,7 @@ function cityCountry(components: { longText?: string; types?: string[] }[] | und
 
 async function placesSearch(
   query: string,
-  bias: { latitude: number; longitude: number },
+  bias: { latitude: number; longitude: number } | null,
 ): Promise<Omit<Candidate, "confidence" | "why" | "foodOnly" | "nonFoodReason" | "foodStatus" | "needsOverride">[]> {
   const res = await fetch(`${PLACES_BASE}/places:searchText`, {
     method: "POST",
@@ -663,7 +666,9 @@ async function placesSearch(
     body: JSON.stringify({
       textQuery: query,
       pageSize: 5,
-      locationBias: { circle: { center: bias, radius: 50000 } },
+      ...(bias
+        ? { locationBias: { circle: { center: bias, radius: 50000 } } }
+        : {}),
     }),
     signal: AbortSignal.timeout(8000),
   });
@@ -758,7 +763,7 @@ function scoreCandidate(
 async function candidatesForQueries(
   queries: string[],
   caption: string,
-  bias: { latitude: number; longitude: number },
+  bias: { latitude: number; longitude: number } | null,
   opts?: { city?: string | null; centre?: { latitude: number; longitude: number } | null; enforceCity?: boolean },
 ): Promise<Candidate[]> {
   const byId = new Map<string, Candidate>();
@@ -804,11 +809,11 @@ async function candidatesForQueries(
 
 // Bias point for a caption city that isn't where the user is: geocode
 // the city itself via Places, so "X Rome" searches around Rome, not
-// around the user's Kolkata location.
+// around wherever the user happens to be.
 async function cityBias(
   city: string,
-  fallback: { latitude: number; longitude: number },
-): Promise<{ latitude: number; longitude: number }> {
+  fallback: { latitude: number; longitude: number } | null,
+): Promise<{ latitude: number; longitude: number } | null> {
   const hits = await placesSearch(city, fallback);
   const hit = hits.find((h) =>
     normalizeCity(h.city) === city || h.name.toLowerCase() === city.toLowerCase()
@@ -821,18 +826,18 @@ async function cityBias(
 // manual search instead of silently dropping them.
 async function matchListPlaces(
   names: string[],
-  city: string,
+  city: string | null,
   caption: string,
-  bias: { latitude: number; longitude: number },
+  bias: { latitude: number; longitude: number } | null,
   centre?: { latitude: number; longitude: number } | null,
 ): Promise<{ query: string; candidate: Candidate | null }[]> {
   const matched = await Promise.all(names.map(async (name) => {
-    const query = name.toLowerCase().includes(city.toLowerCase())
+    const query = !city || name.toLowerCase().includes(city.toLowerCase())
       ? name : `${name} ${city}`;
     const results = await placesSearch(query, bias);
     let best: Candidate | null = null;
     results.forEach((c, i) => {
-      if (!candidateInCity(c, city, centre ?? bias)) return;
+      if (city && !candidateInCity(c, city, centre ?? bias)) return;
       const verdict = foodOnlyVerdict(c, caption);
       if (verdict.hardBlock) return;
       const { confidence, why } = scoreCandidate(c, query, 0, caption, city, centre ?? bias);
@@ -876,19 +881,25 @@ async function handle(req: Request): Promise<Response> {
   const body = await req.json().catch(() => null);
   if (!body || typeof body !== "object") return json({ error: "JSON body required" }, 400);
 
+  // User GPS bias wherever they are; no GPS = no bias. No default
+  // city: an explicit body city (old builds) is only a weak fallback
+  // when the reel itself names no city.
   const userBias = typeof body.lat === "number" && typeof body.lng === "number"
+    && Math.abs(body.lat) <= 90 && Math.abs(body.lng) <= 180
     ? { latitude: body.lat, longitude: body.lng }
-    : KOLKATA;
-  const bodyCity = normalizeCity(
-    typeof body.city === "string" && body.city.trim() ? body.city.trim() : "Kolkata",
-  ) ?? "Kolkata";
+    : null;
+  const bodyCity = typeof body.city === "string" && body.city.trim()
+    ? normalizeCity(body.city.trim())
+    : null;
 
   // Manual fallback search (user typed the place name themselves).
   if (body.action === "search") {
     const query = typeof body.query === "string" ? body.query.trim() : "";
     if (query.length < 2) return json({ error: "Type a place name to search." }, 400);
     const candidates = await candidatesForQueries(
-      [query.toLowerCase().includes(bodyCity.toLowerCase()) ? query : `${query} ${bodyCity}`],
+      [!bodyCity || query.toLowerCase().includes(bodyCity.toLowerCase())
+        ? query
+        : `${query} ${bodyCity}`],
       query,
       userBias,
     );
@@ -907,7 +918,8 @@ async function handle(req: Request): Promise<Response> {
 
   const caption = await fetchCaption(reelUrl);
   // The caption's city wins over the user's location: a Rome round-up
-  // shared from Kolkata must search Rome, never append "Kolkata".
+  // shared from Stockholm must search Rome, never append the user's
+  // city — and never the last-added place's city.
   // A pasted comment in the hint field counts as extra caption text:
   // places are often only named in comments, which we cannot fetch.
   const detectedCity = detectCity(caption) ?? (hint ? detectCity(hint) : null);
@@ -929,7 +941,7 @@ async function handle(req: Request): Promise<Response> {
       metadataFound: caption.length > 0,
       sourceText: caption.slice(0, 2000),
       city,
-      queries: listNames.map((n) => `${n} ${city}`),
+      queries: listNames.map((n) => (city ? `${n} ${city}` : n)),
       places,
       candidates: dedupeCandidates(places.map((p) => p.candidate).filter(Boolean) as Candidate[]),
     });

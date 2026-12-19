@@ -22,7 +22,9 @@
 //
 // How it works:
 //   1. Places API (New) Text Search resolves the destination text,
-//      biased to Kolkata.
+//      biased to the user's own origin, wherever in the world it is
+//      (build 14: a Kolkata bias + regionCode "in" made Stockholm
+//      destinations resolve to India and fail routing).
 //   2. Routes API computeRoutes (traffic-aware) gives the base route.
 //   3. Candidate places within ~2.5 km of the route polyline (max 8
 //      nearest) each get a via-route; extraMinutes = via - base.
@@ -46,8 +48,8 @@ const GOOGLE_KEY =
 const PLACES_BASE = "https://places.googleapis.com/v1";
 const ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes";
 
-// Kolkata bias for destination search (same centre as the app map).
-const KOLKATA = { latitude: 22.5726, longitude: 88.3639 };
+// Destination/autocomplete search is biased to the user's origin
+// (their real GPS, any city on Earth), never to a default city.
 const SEARCH_BIAS_RADIUS_M = 50_000;
 
 const MAX_PLACES = 250;
@@ -177,6 +179,7 @@ function decodePolyline(
 
 async function resolveDestination(
   text: string,
+  origin: LatLng,
 ): Promise<{ name: string; lat: number; lng: number } | null> {
   const res = await fetch(`${PLACES_BASE}/places:searchText`, {
     method: "POST",
@@ -189,7 +192,10 @@ async function resolveDestination(
       textQuery: text,
       pageSize: 1,
       locationBias: {
-        circle: { center: KOLKATA, radius: SEARCH_BIAS_RADIUS_M },
+        circle: {
+          center: { latitude: origin.lat, longitude: origin.lng },
+          radius: SEARCH_BIAS_RADIUS_M,
+        },
       },
     }),
   });
@@ -316,13 +322,15 @@ async function computeRoute(
 }
 
 
-// Google Places Autocomplete (New), biased to Kolkata. The app sends
+// Google Places Autocomplete (New), biased to the user's GPS origin
+// when provided (no region restriction — the user may be anywhere).
+// The app sends
 // { action: "autocomplete", input, sessionToken, origin } while the
 // user types a destination; returns up to 5 suggestions.
 async function autocomplete(
   input: string,
   sessionToken: unknown,
-  origin: LatLng,
+  origin: LatLng | null,
 ): Promise<{ main: string; secondary: string; text: string }[]> {
   const token = typeof sessionToken === "string" &&
       /^[A-Za-z0-9_-]{1,36}$/.test(sessionToken)
@@ -343,14 +351,16 @@ async function autocomplete(
       input,
       ...(token ? { sessionToken: token } : {}),
       languageCode: "en",
-      regionCode: "in",
-      includedRegionCodes: ["in"],
-      locationBias: {
-        circle: {
-          center: { latitude: origin.lat, longitude: origin.lng },
-          radius: SEARCH_BIAS_RADIUS_M,
-        },
-      },
+      ...(origin
+        ? {
+          locationBias: {
+            circle: {
+              center: { latitude: origin.lat, longitude: origin.lng },
+              radius: SEARCH_BIAS_RADIUS_M,
+            },
+          },
+        }
+        : {}),
     }),
   });
   if (!res.ok) {
@@ -422,7 +432,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
     const bias = validLatLng(body.origin?.lat, body.origin?.lng)
       ? { lat: body.origin?.lat as number, lng: body.origin?.lng as number }
-      : { lat: KOLKATA.latitude, lng: KOLKATA.longitude };
+      : null;
     return json({ suggestions: await autocomplete(input, body.sessionToken, bias) });
   }
 
@@ -481,7 +491,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const stops: { name: string; lat: number; lng: number }[] = [];
   for (const input of stopInputs) {
     if (typeof input !== "string") { stops.push(input); continue; }
-    const stop = await resolveDestination(input);
+    const stop = await resolveDestination(input, origin);
     if (!stop) {
       return json({ error: "destination_not_found", stop: input }, 404);
     }

@@ -179,7 +179,8 @@ async function remotePin(userId: string, place: SyncPlace): Promise<void> {
         : null,
     source: 'curated',
     // City tab + food types, classified automatically on every pin.
-    city: normalizeCity(place.city) ?? cityFromAddress(place.address) ?? 'Kolkata',
+    // The place's own city, or null — never a hardcoded default city.
+    city: normalizeCity(place.city) ?? cityFromAddress(place.address),
     cuisines: place.cuisines?.length
       ? place.cuisines
       : classifyFood({ name: place.name, type: place.type, address: place.address }),
@@ -415,7 +416,9 @@ async function matchReelCall(body: Record<string, unknown>): Promise<any> {
 export async function matchReel(input: {
   reelUrl: string;
   hint?: string;
-  city?: string;
+  // No city bias is ever sent: the reel's own detected city wins, and
+  // the last-added place's city must never leak into the next match
+  // (build 14: Rome pin -> Sweden reel matched as Rome).
   lat?: number;
   lng?: number;
 }): Promise<ReelMatchResult> {
@@ -452,7 +455,6 @@ export async function matchReel(input: {
 // Manual fallback: user types the place name, reel stays attached.
 export async function searchPlaceCandidates(input: {
   query: string;
-  city?: string;
   lat?: number;
   lng?: number;
 }): Promise<MatchCandidate[]> {
@@ -475,7 +477,7 @@ export async function saveUserPin(
     throw new Error('Is this a food place? Confirm to pin it.');
   }
   if (!supabase) throw new Error('Backend not configured');
-  const city = normalizeCity(candidate.city) ?? cityFromAddress(candidate.address) ?? 'Kolkata';
+  const city = normalizeCity(candidate.city) ?? cityFromAddress(candidate.address);
   const row = {
     user_id: userId,
     place_id: null,
