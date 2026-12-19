@@ -500,7 +500,11 @@ export function safeThumbnailUrl(raw: string): string | null {
 async function fetchMetadata(
   reelUrl: string,
 ): Promise<{ caption: string; thumbnailUrl: string | null }> {
-  const { caption, thumbnailUrl } = await fetchMetadata(reelUrl);
+  // v11 fix: this called fetchMetadata itself (infinite recursion ->
+  // stack overflow -> plain-text 500 on every reel in v10). The
+  // caption comes from fetchCaption; thumbnail starts empty.
+  const caption = await fetchCaption(reelUrl);
+  const thumbnailUrl: string | null = null;
   // Caption already rich: no preview needed. Weak/absent caption:
   // try the public page og:image for automatic thumbnail OCR.
   if (caption.length >= 200) return { caption, thumbnailUrl: null };
@@ -1176,5 +1180,14 @@ async function handle(req: Request): Promise<Response> {
 }
 
 if (typeof Deno !== "undefined" && typeof Deno.serve === "function") {
-  Deno.serve(handle);
+  // Never leak a plain-text 500: any unexpected throw becomes JSON
+  // the app can show (v10 recursion bug surfaced as bare 500).
+  Deno.serve(async (req: Request) => {
+    try {
+      return await handle(req);
+    } catch (e) {
+      console.error("match-reel failed", e);
+      return json({ error: "Matching failed just now. Try again." }, 500);
+    }
+  });
 }

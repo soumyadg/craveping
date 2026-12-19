@@ -107,3 +107,13 @@ test('automatic thumbnail OCR primary, screenshot last-resort only', () => {
   assert.ok(app.includes('Last resort: screenshot the frame'));
   assert.ok(!app.includes('No caption? Screenshot'), 'screenshot not prominent');
 });
+
+test('fetchMetadata must not call itself (v10 live 500 regression)', () => {
+  const backend = read('supabase/functions/match-reel/index.ts');
+  const start = backend.indexOf('async function fetchMetadata');
+  const end = backend.indexOf('async function fetchCaption');
+  assert.ok(start >= 0 && end > start);
+  const body = backend.slice(start, end);
+  assert.ok(!body.includes('await fetchMetadata('), 'infinite recursion');
+  assert.ok(body.includes('await fetchCaption('));
+});
