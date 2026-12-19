@@ -131,3 +131,13 @@ test('Near me/Alerts under search bar, no blue A circle (build 19)', () => {
   // Letter circle only for via-stops, never the first search bar.
   assert.equal(app.split("{i > 0 && <View style={styles.stopLetter}>").length - 1, 2);
 });
+
+test('route marker = blue dot + cone + white notch, no arrow (build 19)', () => {
+  const app = readFileSync('App.tsx', 'utf8');
+  assert.ok(!app.includes('navArrow'));
+  for (const k of ['navDotWrap', 'navDotCone', 'navDotNotch']) {
+    assert.ok(app.includes(k), k);
+  }
+  assert.ok(app.includes('carHeading - mapHeading'));
+  assert.ok(app.includes('pointAhead'));
+});

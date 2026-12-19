@@ -3118,12 +3118,12 @@ export default function App() {
               tracksViewChanges
               zIndex={40}
             >
-              <View style={[styles.navArrowWrap, {
+              <View style={[styles.navDotWrap, {
                 transform: [{ rotate: `${carHeading - mapHeading}deg` }],
               }]}>
-                <View style={styles.navArrowOuter} />
-                <View style={styles.navArrowInner} />
-                <View style={styles.navArrowDot} />
+                <View style={styles.navDotCone} />
+                <View style={styles.navDot} />
+                <View style={styles.navDotNotch} />
               </View>
             </Marker>
           )}
@@ -4493,21 +4493,29 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   },
   mapChipRow: { paddingTop: 12, gap: 8, alignItems: 'center', paddingRight: 16 },
   mapZoomFull: { position: 'absolute', right: 16, top: 220, gap: 8 },
-  navArrowWrap: { width: 46, height: 54, alignItems: 'center', justifyContent: 'center' },
-  navArrowOuter: {
-    position: 'absolute', top: 0, width: 0, height: 0,
-    borderLeftWidth: 19, borderRightWidth: 19, borderBottomWidth: 48,
-    borderLeftColor: 'transparent', borderRightColor: 'transparent', borderBottomColor: '#ffffff',
-    shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 6, shadowOffset: { width: 0, height: 3 },
+  // Build 19 approved mock: Google-Maps style blue dot + direction
+  // cone (white ring, small white direction notch), replacing the
+  // arrow. Whole marker rotates with heading; camera keeps it in
+  // the lower third (pointAhead), unchanged.
+  navDotWrap: { width: 64, height: 64 },
+  navDotCone: {
+    position: 'absolute', top: 2, left: 8, width: 0, height: 0,
+    borderLeftWidth: 24, borderRightWidth: 24, borderTopWidth: 30,
+    borderLeftColor: 'transparent', borderRightColor: 'transparent',
+    borderTopColor: 'rgba(37,99,235,0.35)',
   },
-  navArrowInner: {
-    position: 'absolute', top: 7, width: 0, height: 0,
-    borderLeftWidth: 13, borderRightWidth: 13, borderBottomWidth: 36,
-    borderLeftColor: 'transparent', borderRightColor: 'transparent', borderBottomColor: '#2563eb',
+  navDot: {
+    position: 'absolute', top: 21, left: 21, width: 22, height: 22,
+    borderRadius: 11, backgroundColor: '#2563eb',
+    borderWidth: 3.5, borderColor: '#ffffff',
+    shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 }, elevation: 6,
   },
-  navArrowDot: {
-    position: 'absolute', bottom: 1, width: 12, height: 12, borderRadius: 6,
-    backgroundColor: '#2563eb', borderWidth: 3, borderColor: '#ffffff',
+  navDotNotch: {
+    position: 'absolute', top: 19, left: 27, width: 0, height: 0,
+    borderLeftWidth: 5, borderRightWidth: 5, borderBottomWidth: 7,
+    borderLeftColor: 'transparent', borderRightColor: 'transparent',
+    borderBottomColor: '#ffffff',
   },
   carWrap: { width: 72, height: 84, alignItems: 'center', justifyContent: 'center' },
   carArrow: {
