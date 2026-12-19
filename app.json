@@ -24,7 +24,9 @@
               "com.googleusercontent.apps.701741965620-itf5olv9kg6rf5djguoilu40oqf16o0l"
             ]
           }
-        ]
+        ],
+        "NSSupportsLiveActivities": true,
+        "NSSupportsLiveActivitiesFrequentUpdates": true
       },
       "usesAppleSignIn": true,
       "buildNumber": "5",
@@ -145,7 +147,8 @@
             }
           }
         }
-      ]
+      ],
+      "expo-live-activity"
     ],
     "extra": {
       "eas": {

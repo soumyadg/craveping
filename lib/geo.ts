@@ -70,3 +70,217 @@ export function trafficSegmentPoints<C>(
     Math.min(coordinates.length, seg.end + 1),
   );
 }
+
+// ── Live route progress (ETA must count down while driving) ────────
+// The route's duration/distance from Google are a snapshot at fetch
+// time. Recomputing them from live GPS is pure local maths: snap the
+// car to the route polyline, remaining distance is the polyline from
+// the snapped point to the end, remaining time scales the route's
+// live-traffic duration by the same fraction. NO extra Routes API
+// calls per location update (bill stays ~zero).
+
+export type RoutePoint = { latitude: number; longitude: number };
+
+export type RouteProgress = {
+  // Index of the polyline segment the car snapped to (-1 = fallback).
+  segmentIndex: number;
+  // 0..1 along that segment.
+  fraction: number;
+  snapped: RoutePoint | null;
+  totalKm: number; // polyline length (or route distance on fallback)
+  travelledKm: number; // along the polyline from the start
+  remainingKm: number; // scaled to the route's reported distance
+  remainingMinutes: number; // scaled from live-traffic duration
+  offRouteKm: number; // perpendicular distance from the polyline
+  distanceToDestinationKm: number; // straight line, for arrival
+  fallback: boolean; // true when polyline was unusable
+};
+
+const finitePoint = (p: RoutePoint | null | undefined): p is RoutePoint =>
+  !!p && Number.isFinite(p.latitude) && Number.isFinite(p.longitude);
+
+// Snap a position to the nearest point on the polyline.
+// Local equirectangular projection (metres) — accurate at city scale.
+export function snapToPolyline(
+  coordinates: RoutePoint[],
+  pos: LatLng,
+): {
+  segmentIndex: number; fraction: number; snapped: RoutePoint;
+  distanceFromStartKm: number; totalKm: number; offRouteKm: number;
+} | null {
+  if (!Array.isArray(coordinates) || coordinates.length < 2) return null;
+  if (!Number.isFinite(pos?.lat) || !Number.isFinite(pos?.lng)) return null;
+  const mPerDegLat = 111320;
+  const mPerDegLng = 111320 * Math.cos((pos.lat * Math.PI) / 180);
+  const px = pos.lng * mPerDegLng;
+  const py = pos.lat * mPerDegLat;
+  let totalKm = 0;
+  let best: {
+    segmentIndex: number; fraction: number; snapped: RoutePoint;
+    distanceFromStartKm: number; offRouteM: number;
+  } | null = null;
+  for (let i = 0; i < coordinates.length - 1; i += 1) {
+    const a = coordinates[i];
+    const b = coordinates[i + 1];
+    if (!finitePoint(a) || !finitePoint(b)) continue;
+    const segKm = distKm(a.latitude, a.longitude, b.latitude, b.longitude);
+    const ax = a.longitude * mPerDegLng;
+    const ay = a.latitude * mPerDegLat;
+    const dx = b.longitude * mPerDegLng - ax;
+    const dy = b.latitude * mPerDegLat - ay;
+    const lenSq = dx * dx + dy * dy;
+    const t = lenSq > 0
+      ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq))
+      : 0;
+    const sx = ax + t * dx;
+    const sy = ay + t * dy;
+    const offM = Math.hypot(px - sx, py - sy);
+    if (!best || offM < best.offRouteM) {
+      best = {
+        segmentIndex: i,
+        fraction: t,
+        snapped: {
+          latitude: a.latitude + t * (b.latitude - a.latitude),
+          longitude: a.longitude + t * (b.longitude - a.longitude),
+        },
+        distanceFromStartKm: totalKm + t * segKm,
+        offRouteM: offM,
+      };
+    }
+    totalKm += segKm;
+  }
+  if (!best || !(totalKm > 0)) return null;
+  return {
+    segmentIndex: best.segmentIndex,
+    fraction: best.fraction,
+    snapped: best.snapped,
+    distanceFromStartKm: best.distanceFromStartKm,
+    totalKm,
+    offRouteKm: best.offRouteM / 1000,
+  };
+}
+
+// Live remaining distance/time for an active route. Scales by the
+// fraction of polyline remaining so at the start it shows exactly the
+// route's reported distance/duration, and at the destination ~0.
+export function routeProgress(
+  coordinates: RoutePoint[],
+  pos: LatLng,
+  route: {
+    durationMinutes: number; distanceKm: number;
+    destination: LatLng;
+  },
+): RouteProgress | null {
+  if (!Number.isFinite(pos?.lat) || !Number.isFinite(pos?.lng)) return null;
+  const dest = route?.destination;
+  const distanceToDestinationKm = dest && Number.isFinite(dest.lat) && Number.isFinite(dest.lng)
+    ? distKm(pos.lat, pos.lng, dest.lat, dest.lng)
+    : NaN;
+  const duration = Number.isFinite(route?.durationMinutes) && route.durationMinutes > 0
+    ? route.durationMinutes : 0;
+  const snap = snapToPolyline(coordinates, pos);
+  if (snap) {
+    const fractionRemaining = Math.max(0, Math.min(1,
+      (snap.totalKm - snap.distanceFromStartKm) / snap.totalKm));
+    const reportedKm = Number.isFinite(route.distanceKm) && route.distanceKm > 0
+      ? route.distanceKm : snap.totalKm;
+    return {
+      segmentIndex: snap.segmentIndex,
+      fraction: snap.fraction,
+      snapped: snap.snapped,
+      totalKm: snap.totalKm,
+      travelledKm: snap.distanceFromStartKm,
+      remainingKm: fractionRemaining * reportedKm,
+      remainingMinutes: fractionRemaining * duration,
+      offRouteKm: snap.offRouteKm,
+      distanceToDestinationKm,
+      fallback: false,
+    };
+  }
+  // No usable polyline: straight line to the destination at the
+  // route's average speed (clamped sane), never the frozen initial
+  // values once the car has moved.
+  if (!Number.isFinite(distanceToDestinationKm)) return null;
+  const avgKmh = duration > 0 && Number.isFinite(route.distanceKm) && route.distanceKm > 0
+    ? Math.max(10, Math.min(60, route.distanceKm / (duration / 60)))
+    : 25;
+  return {
+    segmentIndex: -1,
+    fraction: 0,
+    snapped: null,
+    totalKm: Number.isFinite(route.distanceKm) ? route.distanceKm : distanceToDestinationKm,
+    travelledKm: 0,
+    remainingKm: distanceToDestinationKm,
+    remainingMinutes: (distanceToDestinationKm / avgKmh) * 60,
+    offRouteKm: 0,
+    distanceToDestinationKm,
+    fallback: true,
+  };
+}
+
+export const ARRIVAL_RADIUS_KM = 0.2;
+export const OFF_ROUTE_KM = 0.25;
+
+// Arrived = within ~200 m of the end AND actually travelled (so a
+// route fetched while already near the destination, or from a
+// fallback origin, does not instantly "arrive"). Short routes are
+// exempt from the travelled requirement.
+export function isArrived(
+  progress: Pick<RouteProgress, 'remainingKm' | 'distanceToDestinationKm' | 'totalKm'>,
+  maxTravelledKm: number,
+): boolean {
+  const nearEnd = progress.remainingKm < ARRIVAL_RADIUS_KM
+    || (Number.isFinite(progress.distanceToDestinationKm)
+      && progress.distanceToDestinationKm < ARRIVAL_RADIUS_KM);
+  if (!nearEnd) return false;
+  return maxTravelledKm > 0.3 || progress.totalKm <= 0.5;
+}
+
+// Remaining polyline to draw: snapped point + every point after the
+// current segment. Travelled part is dropped (caller may grey it).
+export function remainingCoordinates(
+  coordinates: RoutePoint[],
+  progress: Pick<RouteProgress, 'segmentIndex' | 'snapped'> | null,
+): RoutePoint[] {
+  if (!Array.isArray(coordinates)) return [];
+  if (!progress || progress.segmentIndex < 0 || !progress.snapped) return coordinates;
+  return [progress.snapped, ...coordinates.slice(progress.segmentIndex + 1)];
+}
+
+export function travelledCoordinates(
+  coordinates: RoutePoint[],
+  progress: Pick<RouteProgress, 'segmentIndex' | 'snapped'> | null,
+): RoutePoint[] {
+  if (!Array.isArray(coordinates)) return [];
+  if (!progress || progress.segmentIndex < 0 || !progress.snapped) return [];
+  return [...coordinates.slice(0, progress.segmentIndex + 1), progress.snapped];
+}
+
+// Traffic segments are index ranges into the FULL polyline. Clip them
+// onto the remaining polyline (index 0 = snapped point on segment
+// `segmentIndex`, index 1 = original point segmentIndex+1, ...), so
+// colours stay on the right stretch of road as the car advances.
+export function clipTrafficSegments(
+  segments: TrafficSegment[] | undefined,
+  segmentIndex: number,
+): TrafficSegment[] {
+  if (!segments?.length || segmentIndex < 0) return segments ?? [];
+  const out: TrafficSegment[] = [];
+  for (const seg of segments) {
+    if (seg.end <= segmentIndex) continue; // fully travelled
+    const start = Math.max(0, seg.start - segmentIndex);
+    const end = seg.end - segmentIndex;
+    if (end > start) out.push({ start, end, speed: seg.speed });
+  }
+  return out;
+}
+
+// "40 min", "1 h 5 min", "0 min" when arrived.
+export function formatRemainingMinutes(minutes: number): string {
+  if (!Number.isFinite(minutes) || minutes <= 0) return '0 min';
+  const m = Math.max(1, Math.round(minutes));
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  return r ? `${h} h ${r} min` : `${h} h`;
+}

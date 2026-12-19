@@ -33,8 +33,21 @@ import {
 } from './lib/backend';
 import type { MatchCandidate, ReelMatchPlace } from './lib/backend';
 import { dedupePlaces, normalizeCity, NON_FOOD_POKE } from './lib/classify';
-import { displayKm, distKm, nearMePlaces, sanitizeTrafficSegments, trafficSegmentPoints } from './lib/geo';
+import {
+  displayKm, distKm, nearMePlaces, sanitizeTrafficSegments, trafficSegmentPoints,
+  routeProgress, isArrived, remainingCoordinates, travelledCoordinates,
+  clipTrafficSegments, formatRemainingMinutes, OFF_ROUTE_KM,
+} from './lib/geo';
 import type { TrafficSegment } from './lib/geo';
+import {
+  buildTripActivityState, shouldUpdateActivity, TRIP_ACTIVITY_CONFIG,
+} from './lib/liveActivity';
+import type { ActivityUpdateMark } from './lib/liveActivity';
+// Live Activity (Dynamic Island + Lock Screen) native module. Guarded
+// require: absent in old dev-client binaries / Android -> no-op, never
+// crash. Present in the build 10c TestFlight binary.
+let LiveActivity: any = null;
+try { LiveActivity = require('expo-live-activity'); } catch { LiveActivity = null; }
 
 type Place = {
   id: number; name: string; lat: number; lng: number; reel: string | null;
@@ -265,6 +278,7 @@ type RouteResult = {
 const PLACES = [...(placesData as Place[]), ...(cityPlacesData as Place[])].filter((p) => !p.excluded);
 const PLACES_BY_ID = new Map(PLACES.map((p) => [p.id, p] as const));
 const GEOFENCE_TASK = 'craveping-geofence';
+const NAV_LOCATION_TASK = 'craveping-nav-location';
 const AUTH_KEY = 'craveping.auth.v2';
 const PINS_KEY = 'craveping.pins.v1';
 const INTRO_KEY = 'craveping.intro.v1';
@@ -372,6 +386,23 @@ Notifications.setNotificationHandler({
   }),
 });
 
+// Background navigation location task: while On the trip, GPS keeps
+// flowing with the screen locked (automotive activity type, no auto
+// pause) so ETA + Live Activity stay live like Google Maps. Separate
+// task name from geofence alerts — neither breaks the other.
+type NavFix = { lat: number; lng: number; heading: number };
+const navFixListeners = new Set<(fix: NavFix) => void>();
+TaskManager.defineTask(NAV_LOCATION_TASK, async ({ data, error }: any) => {
+  if (error || !data?.locations?.length) return;
+  const loc = data.locations[data.locations.length - 1];
+  const fix: NavFix = {
+    lat: loc.coords.latitude,
+    lng: loc.coords.longitude,
+    heading: loc.coords.heading ?? -1,
+  };
+  navFixListeners.forEach((fn) => { try { fn(fix); } catch { /* listener gone */ } });
+});
+
 // Background geofence task: fires on entering a 1km circle around a My Pins place,
 // even when app is closed (needs a development/store build + "Always" location).
 TaskManager.defineTask(GEOFENCE_TASK, async ({ data, error }: any) => {
@@ -434,6 +465,16 @@ const instagramUrlIn = (text: string) =>
   text.match(/https?:\/\/(?:www\.|m\.)?instagram\.com\/(?:reel|reels|p|tv|share)\/[A-Za-z0-9_-]+\/?/i)?.[0] ?? null;
 
 const fmtDist = (km: number) => (km < 1 ? `${Math.round(km * 1000)} m` : `${km.toFixed(1)} km`);
+// Live remaining time/distance from GPS, recomputed locally on every
+// location update (snap to polyline, scale live-traffic duration).
+// The route snapshot alone froze ETA at fetch time: at Desun the sheet
+// still said 40 min / 17.4 km. No extra Google calls per update.
+const liveProgress = (route: RouteResult, coords: { lat: number; lng: number } | null) => {
+  if (!coords) return null;
+  // Far-away/simulator fix: keep the route snapshot, don't snap nonsense.
+  if (distKm(coords.lat, coords.lng, route.destination.lat, route.destination.lng) > 100) return null;
+  return routeProgress(route.coordinates, coords, route);
+};
 const metaLine = (p: Place) => [p.cuisines.join(' · '), p.area].filter(Boolean).join(' · ');
 const initialOf = (a: Auth): string | null =>
   a ? ((a.name ?? a.email ?? '').trim()[0] ?? null)?.toUpperCase() ?? null : null;
@@ -1177,6 +1218,14 @@ export default function App() {
   const [mapArea, setMapArea] = useState('All Kolkata');
   const mapRef = useRef<MapView | null>(null);
   const [route, setRoute] = useState<RouteResult | null>(null);
+  const [arrived, setArrived] = useState(false);
+  const maxTravelledRef = useRef(0);
+  const offRouteCountRef = useRef(0);
+  const lastAutoRerouteRef = useRef(0);
+  const arrivedVoiceRef = useRef(false);
+  const activityIdRef = useRef<string | null>(null);
+  const activityMarkRef = useRef<ActivityUpdateMark | null>(null);
+  const activityWarnedRef = useRef(false);
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeMsg, setRouteMsg] = useState('');
   const [routeError, setRouteError] = useState('');
@@ -1426,42 +1475,102 @@ export default function App() {
   // heading from the device (or movement bearing), camera follows
   // tilted and heading-up, centre shifted ahead so the arrow sits
   // in the lower third with most of the screen showing the road ahead.
+  // GPS runs as a background location task (automotive, no auto-pause)
+  // so ETA + Live Activity keep updating with the screen locked;
+  // falls back to a foreground watch if background permission is off.
   useEffect(() => {
     if (!navigating) { carCamRef.current = null; return; }
     let cancelled = false;
     let subscription: Location.LocationSubscription | null = null;
+    const onFix = (fix: NavFix) => {
+      const { lat, lng } = fix;
+      if (distKm(lat, lng, 22.5726, 88.3639) > 100) return; // simulator far fix
+      const prev = carCamRef.current;
+      let heading = fix.heading;
+      if (heading < 0 && prev && distKm(prev.lat, prev.lng, lat, lng) * 1000 > 8) {
+        const y = Math.sin((lng - prev.lng) * Math.PI / 180) * Math.cos(lat * Math.PI / 180);
+        const x = Math.cos(prev.lat * Math.PI / 180) * Math.sin(lat * Math.PI / 180)
+          - Math.sin(prev.lat * Math.PI / 180) * Math.cos(lat * Math.PI / 180)
+          * Math.cos((lng - prev.lng) * Math.PI / 180);
+        heading = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+      }
+      if (heading < 0) heading = prev?.heading ?? 0;
+      setCoords({ lat, lng });
+      setCarHeading(heading);
+      const moved = !prev || distKm(prev.lat, prev.lng, lat, lng) * 1000 > 10;
+      const turned = !prev || Math.abs(((heading - prev.heading + 540) % 360) - 180) > 12;
+      if (moved || turned) {
+        carCamRef.current = { lat, lng, heading };
+        setMapHeading(heading);
+        mapRef.current?.animateCamera({
+          center: pointAhead(lat, lng, heading),
+          pitch: 55, heading, zoom: 17,
+        }, { duration: 800 });
+      }
+    };
+    navFixListeners.add(onFix);
+    (async () => {
+      try {
+        const started = await Location.hasStartedLocationUpdatesAsync(NAV_LOCATION_TASK)
+          .catch(() => false);
+        if (!started) {
+          await Location.startLocationUpdatesAsync(NAV_LOCATION_TASK, {
+            accuracy: Location.Accuracy.BestForNavigation,
+            distanceInterval: 5,
+            timeInterval: 1000,
+            activityType: Location.LocationActivityType.AutomotiveNavigation,
+            pausesUpdatesAutomatically: false,
+            showsBackgroundLocationIndicator: true,
+            foregroundService: {
+              notificationTitle: 'CravePing trip in progress',
+              notificationBody: 'Showing your route and places on the way.',
+              notificationColor: '#E63B2E',
+            },
+          });
+        }
+        if (cancelled) {
+          await Location.stopLocationUpdatesAsync(NAV_LOCATION_TASK).catch(() => {});
+        }
+      } catch {
+        // No background ("Always") permission: foreground watch still
+        // drives ETA/camera while the app is open.
+        if (cancelled) return;
+        Location.watchPositionAsync(
+          { accuracy: Location.Accuracy.BestForNavigation, distanceInterval: 5, timeInterval: 1000 },
+          (pos) => onFix({
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            heading: pos.coords.heading ?? -1,
+          }),
+        ).then((sub) => { if (cancelled) sub.remove(); else subscription = sub; })
+          .catch(() => {});
+      }
+    })();
+    return () => {
+      cancelled = true;
+      navFixListeners.delete(onFix);
+      subscription?.remove();
+      Location.stopLocationUpdatesAsync(NAV_LOCATION_TASK).catch(() => {});
+    };
+  }, [navigating]);
+
+  // Route active but not "On the trip": still track position so the
+  // ETA/distance count down instead of freezing at route fetch.
+  useEffect(() => {
+    if (!route || navigating) return;
+    let cancelled = false;
+    let subscription: Location.LocationSubscription | null = null;
     Location.watchPositionAsync(
-      { accuracy: Location.Accuracy.BestForNavigation, distanceInterval: 5, timeInterval: 1000 },
+      { accuracy: Location.Accuracy.Balanced, distanceInterval: 10, timeInterval: 2000 },
       (pos) => {
         const lat = pos.coords.latitude;
         const lng = pos.coords.longitude;
-        if (distKm(lat, lng, 22.5726, 88.3639) > 100) return; // simulator far fix
-        const prev = carCamRef.current;
-        let heading = pos.coords.heading ?? -1;
-        if (heading < 0 && prev && distKm(prev.lat, prev.lng, lat, lng) * 1000 > 8) {
-          const y = Math.sin((lng - prev.lng) * Math.PI / 180) * Math.cos(lat * Math.PI / 180);
-          const x = Math.cos(prev.lat * Math.PI / 180) * Math.sin(lat * Math.PI / 180)
-            - Math.sin(prev.lat * Math.PI / 180) * Math.cos(lat * Math.PI / 180)
-            * Math.cos((lng - prev.lng) * Math.PI / 180);
-          heading = (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
-        }
-        if (heading < 0) heading = prev?.heading ?? 0;
+        if (distKm(lat, lng, 22.5726, 88.3639) > 100) return;
         setCoords({ lat, lng });
-        setCarHeading(heading);
-        const moved = !prev || distKm(prev.lat, prev.lng, lat, lng) * 1000 > 10;
-        const turned = !prev || Math.abs(((heading - prev.heading + 540) % 360) - 180) > 12;
-        if (moved || turned) {
-          carCamRef.current = { lat, lng, heading };
-          setMapHeading(heading);
-          mapRef.current?.animateCamera({
-            center: pointAhead(lat, lng, heading),
-            pitch: 55, heading, zoom: 17,
-          }, { duration: 800 });
-        }
       },
     ).then((sub) => { if (cancelled) sub.remove(); else subscription = sub; }).catch(() => {});
     return () => { cancelled = true; subscription?.remove(); };
-  }, [navigating]);
+  }, [route, navigating]);
 
   useEffect(() => {
     if (!route?.detours?.length) return;
@@ -2077,7 +2186,7 @@ export default function App() {
     );
   }
 
-  const startRoute = async (override?: { index: number; text: string | { name: string; lat: number; lng: number } } | { stops: (string | { name: string; lat: number; lng: number })[] }) => {
+  const startRoute = async (override?: { index: number; text: string | { name: string; lat: number; lng: number } } | { stops: (string | { name: string; lat: number; lng: number })[] }, opts?: { autoReroute?: boolean; keepProgress?: boolean }) => {
     setSuggestions(null);
     const effective = override && 'stops' in override
       ? override.stops
@@ -2093,7 +2202,8 @@ export default function App() {
     if (routeLoading) return;
     if (!ROUTE_PROXY_URL) {
       const msg = 'Routing is not available right now. Please try again in a bit.';
-      setRoute(null); setNavigating(false); setRouteMsg(msg); setRouteError(msg);
+      if (!opts?.autoReroute) { setRoute(null); setNavigating(false); setRouteError(msg); }
+      setRouteMsg(msg);
       return;
     }
     // No GPS fix, or a far-away fix (simulator default location is
@@ -2135,17 +2245,27 @@ export default function App() {
         const msg = data?.error === 'destination_not_found'
           ? `Could not find “${data?.stop ?? destination}”. Try adding the area, e.g. “${data?.stop ?? destination}, Kolkata”.`
           : 'Could not get that route just now. Check your connection and try again.';
-        setRoute(null); setNavigating(false); setRouteMsg(msg); setRouteError(msg);
+        // Auto-reroute failure keeps the previous route on screen.
+        if (!opts?.autoReroute) { setRoute(null); setNavigating(false); setRouteError(msg); }
+        setRouteMsg(msg);
         return;
       }
       const result = data as RouteResult;
       result.trafficSegments = sanitizeTrafficSegments(data.trafficSegments);
       setRoute({ ...result, origin });
-      setSheetOpen(false);
+      if (!opts?.autoReroute) setSheetOpen(false);
+      if (!opts?.autoReroute) setArrived(false);
+      if (!opts?.autoReroute && !opts?.keepProgress) {
+        maxTravelledRef.current = 0;
+        arrivedVoiceRef.current = false;
+      }
+      offRouteCountRef.current = 0;
       setSelectedId(null);
       setRouteMsg(usingFallback ? 'Routed from New Town.' : '');
-      setStatus(`Route to ${result.destination.name} · ${Math.round(result.durationMinutes)} min`);
-      if (result.coordinates.length > 1) {
+      setStatus(opts?.autoReroute
+        ? `Rerouted to ${result.destination.name} · ${Math.round(result.durationMinutes)} min`
+        : `Route to ${result.destination.name} · ${Math.round(result.durationMinutes)} min`);
+      if (!opts?.autoReroute && result.coordinates.length > 1) {
         // Route fills most of the screen, centred between the top
         // controls and the collapsed route sheet.
         const fit = () => mapRef.current?.fitToCoordinates(result.coordinates, {
@@ -2157,7 +2277,8 @@ export default function App() {
       }
     } catch {
       const msg = 'Could not get that route just now. Check your connection and try again.';
-      setRoute(null); setNavigating(false); setRouteMsg(msg); setRouteError(msg);
+      if (!opts?.autoReroute) { setRoute(null); setNavigating(false); setRouteError(msg); }
+      setRouteMsg(msg);
     } finally {
       setRouteLoading(false);
     }
@@ -2165,6 +2286,11 @@ export default function App() {
 
   const clearRoute = () => {
     setRoute(null);
+    setArrived(false);
+    maxTravelledRef.current = 0;
+    offRouteCountRef.current = 0;
+    arrivedVoiceRef.current = false;
+    stopTripActivity();
     setRouteMsg('');
     setRouteError('');
     setStops(['']);
@@ -2190,8 +2316,111 @@ export default function App() {
     setSub(null);
     setSelectedId(null);
     setStatus(`Routing through ${place.name}…`);
-    startRoute({ stops: next });
+    startRoute({ stops: next }, { keepProgress: true });
   }
+
+  // ── Live Activity: Dynamic Island + Lock Screen while On the trip ──
+  const stopTripActivity = (finalState?: ReturnType<typeof buildTripActivityState>) => {
+    const id = activityIdRef.current;
+    activityIdRef.current = null;
+    activityMarkRef.current = null;
+    if (!id || Platform.OS !== 'ios' || !LiveActivity) return;
+    try {
+      LiveActivity.stopActivity(id, finalState ?? buildTripActivityState({
+        destinationName: route?.destination.name ?? 'your destination',
+        remainingMinutes: 0, remainingKm: 0, nowMs: Date.now(), arrived: true,
+      }));
+    } catch { /* already ended / disabled: never crash the trip */ }
+  };
+  const startTripActivity = (r: RouteResult, prog: ReturnType<typeof liveProgress>) => {
+    if (Platform.OS !== 'ios' || !LiveActivity || activityIdRef.current) return;
+    const mins = prog?.remainingMinutes ?? r.durationMinutes;
+    const km = prog?.remainingKm ?? r.distanceKm;
+    try {
+      const id = LiveActivity.startActivity(
+        buildTripActivityState({
+          destinationName: r.destination.name,
+          remainingMinutes: mins, remainingKm: km, nowMs: Date.now(),
+        }),
+        TRIP_ACTIVITY_CONFIG,
+      );
+      if (id) {
+        activityIdRef.current = id;
+        activityMarkRef.current = { atMs: Date.now(), remainingMinutes: mins, remainingKm: km };
+      } else if (!activityWarnedRef.current) {
+        activityWarnedRef.current = true;
+        setRouteMsg('Lock-screen trip card is off — Settings > CravePing > Live Activities.');
+      }
+    } catch {
+      // Live Activities disabled in iOS Settings: soft note, no crash.
+      if (!activityWarnedRef.current) {
+        activityWarnedRef.current = true;
+        setRouteMsg('Lock-screen trip card is off — Settings > CravePing > Live Activities.');
+      }
+    }
+  };
+
+  // Live arrival + off-route detection on every GPS update while a
+  // route is active. Arrival ends the trip cleanly and speaks once;
+  // sustained >250 m off the polyline triggers ONE reroute from the
+  // current position to the same stops (60 s cooldown, no spam).
+  useEffect(() => {
+    if (!route || !coords || arrived) return;
+    const p = liveProgress(route, coords);
+    if (!p) return;
+    if (p.travelledKm > maxTravelledRef.current) {
+      maxTravelledRef.current = p.travelledKm;
+    }
+    if (isArrived(p, maxTravelledRef.current)) {
+      setArrived(true);
+      setNavigating(false);
+      stopTripActivity(buildTripActivityState({
+        destinationName: route.destination.name,
+        remainingMinutes: 0, remainingKm: 0, nowMs: Date.now(), arrived: true,
+      }));
+      setStatus(`Arrived at ${route.destination.name}`);
+      if (navigating && voiceOn && !arrivedVoiceRef.current) {
+        arrivedVoiceRef.current = true;
+        speakNav(`You have arrived at ${route.destination.name}.`);
+      }
+      return;
+    }
+    if (!navigating || routeLoading || p.fallback) return;
+    if (p.offRouteKm > OFF_ROUTE_KM) offRouteCountRef.current += 1;
+    else offRouteCountRef.current = 0;
+    if (offRouteCountRef.current >= 3
+      && Date.now() - lastAutoRerouteRef.current >= 60000) {
+      lastAutoRerouteRef.current = Date.now();
+      offRouteCountRef.current = 0;
+      setRouteMsg('Rerouting…');
+      startRoute(undefined, { autoReroute: true });
+    }
+    // startRoute identity changes per render; deps are the inputs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [coords, route, navigating, routeLoading, arrived, voiceOn]);
+
+  // Keep the Live Activity in step with live ETA (throttled).
+  useEffect(() => {
+    if (!navigating || !route || !coords || arrived) return;
+    if (!activityIdRef.current) {
+      startTripActivity(route, liveProgress(route, coords));
+      return;
+    }
+    const p = liveProgress(route, coords);
+    if (!p || Platform.OS !== 'ios' || !LiveActivity) return;
+    const next = { remainingMinutes: p.remainingMinutes, remainingKm: p.remainingKm };
+    if (!shouldUpdateActivity(activityMarkRef.current, next, Date.now())) return;
+    try {
+      LiveActivity.updateActivity(activityIdRef.current, buildTripActivityState({
+        destinationName: route.destination.name,
+        remainingMinutes: next.remainingMinutes,
+        remainingKm: next.remainingKm,
+        nowMs: Date.now(),
+      }));
+      activityMarkRef.current = { atMs: Date.now(), ...next };
+    } catch { activityIdRef.current = null; }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [coords, route, navigating, arrived]);
 
   function renderMap() {
     // Map pins are NOT the Explore list: CravePing places = every
@@ -2212,7 +2441,7 @@ export default function App() {
       setStop(i, '');
       setSuggestions(null);
       suggestSession.current = '';
-      if (route) { setRoute(null); setNavigating(false); Speech.stop(); }
+      if (route) { setRoute(null); setNavigating(false); setArrived(false); stopTripActivity(); Speech.stop(); }
       setRouteMsg(''); setRouteError('');
     };
     const removeStop = (i: number) =>
@@ -2315,10 +2544,13 @@ export default function App() {
     // voice summary, compass/recentre/voice controls. Stays in CravePing.
     const beginNavigation = () => {
       if (!route) { startRoute(); return; }
+      if (arrived) return;
       if (navigating) {
         setNavigating(false);
+        stopTripActivity();
         Speech.stop();
-        setStatus(`Route to ${route.destination.name} · ${Math.round(route.durationMinutes)} min`);
+        const p = liveProgress(route, coords);
+        setStatus(`Route to ${route.destination.name} · ${formatRemainingMinutes(p?.remainingMinutes ?? route.durationMinutes)}`);
         mapRef.current?.fitToCoordinates(route.coordinates, {
           edgePadding: { top: 235, right: 55, bottom: 155, left: 55 },
           animated: true,
@@ -2326,6 +2558,8 @@ export default function App() {
         return;
       }
       setNavigating(true);
+      activityWarnedRef.current = false;
+      startTripActivity(route, liveProgress(route, coords));
       setSheetOpen(false);
       setSuggestions(null);
       const first = route.coordinates[0];
@@ -2339,7 +2573,11 @@ export default function App() {
         }, { duration: 900 });
       }
       if (voiceOn) {
-        speakNav(`Route started. ${Math.round(route.durationMinutes)} minutes, ${route.distanceKm.toFixed(1)} kilometres to ${route.destination.name}.`);
+        const p = liveProgress(route, coords);
+        const mins = Math.max(1, Math.round(p?.remainingMinutes ?? route.durationMinutes));
+        const km = p?.remainingKm ?? route.distanceKm;
+        const dist = km < 1 ? `${Math.round(km * 1000)} metres` : `${km.toFixed(1)} kilometres`;
+        speakNav(`Route started. ${mins} minutes, ${dist} to ${route.destination.name}.`);
       }
       setStatus(`On the trip to ${route.destination.name}`);
     };
@@ -2370,7 +2608,10 @@ export default function App() {
       const next = !voiceOn;
       setVoiceOn(next);
       if (!next) Speech.stop();
-      else if (route) speakNav(`Voice on. ${Math.round(route.durationMinutes)} minutes to ${route.destination.name}.`);
+      else if (route) {
+        const p = liveProgress(route, coords);
+        speakNav(`Voice on. ${Math.max(1, Math.round(p?.remainingMinutes ?? route.durationMinutes))} minutes to ${route.destination.name}.`);
+      }
     };
 
     const heroMode = !route && !selected && !passingPlace;
@@ -2391,6 +2632,22 @@ export default function App() {
     // (the destination pin is drawn separately). Clearing the route
     // brings every pin back.
     const visibleMapPlaces = route ? detourPlaces.map((d) => d.place) : mapPlaces;
+    // Live ETA: remaining time/distance from current GPS, not the
+    // route-fetch snapshot. Trim travelled road while on the trip.
+    const progress = route ? liveProgress(route, coords) : null;
+    const remainingMins = arrived ? 0 : progress ? progress.remainingMinutes : route?.durationMinutes ?? 0;
+    const remainingKm = arrived ? 0 : progress ? progress.remainingKm : route?.distanceKm ?? 0;
+    const showTrimmed = !!route && (navigating || arrived) && !!progress && !progress.fallback;
+    const displayCoordinates = route
+      ? (showTrimmed ? remainingCoordinates(route.coordinates, progress) : route.coordinates)
+      : [];
+    const travelledCoords = route && showTrimmed
+      ? travelledCoordinates(route.coordinates, progress) : [];
+    const displayTraffic = route?.trafficSegments
+      ? (showTrimmed && progress
+        ? clipTrafficSegments(route.trafficSegments, progress.segmentIndex)
+        : route.trafficSegments)
+      : undefined;
 
     return (
       <View style={styles.flex}>
@@ -2418,11 +2675,14 @@ export default function App() {
           onPanDrag={() => { mapTouchedRef.current = true; }}
           onRegionChangeComplete={() => { mapRef.current?.getCamera().then((c) => setMapHeading(c.heading ?? 0)).catch(() => undefined); }}
         >
-          {route && route.coordinates.length > 1 && (
-            <Polyline coordinates={route.coordinates} strokeColor={C.blue} strokeWidth={6} zIndex={2} />
+          {travelledCoords.length > 1 && (
+            <Polyline coordinates={travelledCoords} strokeColor="#6b6b74" strokeWidth={5} zIndex={1} />
           )}
-          {route?.trafficSegments?.map((seg, i) => {
-            const pts = trafficSegmentPoints(route.coordinates, seg);
+          {route && displayCoordinates.length > 1 && (
+            <Polyline coordinates={displayCoordinates} strokeColor={C.blue} strokeWidth={6} zIndex={2} />
+          )}
+          {displayTraffic?.map((seg, i) => {
+            const pts = trafficSegmentPoints(displayCoordinates, seg);
             if (pts.length < 2) return null;
             const color = seg.speed === 'TRAFFIC_JAM' ? '#d93025'
               : seg.speed === 'SLOW' ? '#f9ab00' : '#34a853';
@@ -2683,7 +2943,9 @@ export default function App() {
               <>
                 <View style={styles.sheetTitleRow}>
                   <Text style={styles.sheetTitle} numberOfLines={1}>
-                    {Math.round(route.durationMinutes)} min · {route.distanceKm.toFixed(1)} km
+                    {arrived
+                      ? `Arrived · ${route.destination.name}`
+                      : `${formatRemainingMinutes(remainingMins)} · ${fmtDist(remainingKm)}`}
                   </Text>
                   <SavedCountPill
                     count={detourPlaces.length}
@@ -2733,11 +2995,15 @@ export default function App() {
             {route && (
               <View style={styles.etaRow}>
                 <Text style={styles.etaTime}>
-                  {new Date(Date.now() + route.durationMinutes * 60000)
-                    .toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                  {arrived
+                    ? 'Arrived'
+                    : new Date(Date.now() + remainingMins * 60000)
+                      .toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
                 </Text>
                 <Text style={styles.etaSub}>
-                  arrival · {Math.round(route.durationMinutes)} min · {route.distanceKm.toFixed(1)} km
+                  {arrived
+                    ? '0 min · 0 m'
+                    : `arrival · ${formatRemainingMinutes(remainingMins)} · ${fmtDist(remainingKm)}`}
                 </Text>
               </View>
             )}
@@ -2746,7 +3012,7 @@ export default function App() {
                 style={[styles.btnLight, styles.mapBtn, routeLoading && styles.btnOff]}
                 onPress={beginNavigation} disabled={routeLoading}>
                 <Text style={styles.btnLightText}>
-                  {routeLoading ? 'Routing…' : navigating ? 'On the trip' : 'Start route'}
+                  {routeLoading ? 'Routing…' : arrived ? 'Arrived' : navigating ? 'On the trip' : 'Start route'}
                 </Text>
               </Pressable>
               {route ? (

@@ -146,3 +146,33 @@ test('malformed inputs: no throws', () => {
     utcOffsetMinutes: null, businessStatus: null,
   }), { open: false, label: 'Closed' });
 });
+
+import { routeProgress } from '../lib/geo';
+
+test('stress: route progress over 5000-point polyline is fast', () => {
+  const coords = Array.from({ length: 5000 }, (_, i) => ({
+    latitude: 22.5874 + (22.5130 - 22.5874) * (i / 4999)
+      + Math.sin(i / 50) * 0.001,
+    longitude: 88.5001 + (88.4050 - 88.5001) * (i / 4999),
+  }));
+  const meta = {
+    durationMinutes: 40, distanceKm: 17.4,
+    destination: { lat: 22.5130, lng: 88.4050 },
+  };
+  const t0 = performance.now();
+  let prev = Infinity;
+  // 200 live updates along the route, like 200 GPS fixes.
+  for (let k = 0; k < 200; k += 1) {
+    const f = k / 199;
+    const p = routeProgress(coords, {
+      lat: 22.5874 + (22.5130 - 22.5874) * f,
+      lng: 88.5001 + (88.4050 - 88.5001) * f,
+    }, meta)!;
+    assert.ok(p.remainingKm <= prev + 0.05, 'roughly monotonic');
+    prev = p.remainingKm;
+  }
+  const ms = performance.now() - t0;
+  console.log(`  routeProgress 5000pts x200: ${ms.toFixed(1)}ms, final remaining ${prev.toFixed(2)}km`);
+  assert.ok(prev < 0.2);
+  assert.ok(ms < 2000, `too slow: ${ms}ms`);
+});
