@@ -953,11 +953,13 @@ function PlaceCard({ p, km, onOpen, onRemove, onAdd, added }: {
 }
 
 // Selected-pin sheet on the map, and the "Passing soon" alert card (passing = true).
-function MapSheet({ p, km, passing, onOpen, onDismiss }: {
+function MapSheet({ p, km, passing, onOpen, onDismiss, bottomOffset, onHeight }: {
   p: Place; km: number | null; passing: boolean; onOpen: (id: number) => void; onDismiss: () => void;
+  bottomOffset: number; onHeight: (h: number) => void;
 }) {
   return (
-    <View style={styles.sheet}>
+    <View style={[styles.sheet, { bottom: bottomOffset + 12 }]}
+      onLayout={(e) => onHeight(e.nativeEvent.layout.height)}>
       {passing && (
         <View style={styles.sheetHead}>
           <View style={styles.sheetApp}>
@@ -1192,6 +1194,23 @@ export default function App() {
   const [stops, setStops] = useState<StopInput[]>(['']);
   const [detour, setDetour] = useState<5 | 10 | 15 | 20>(5);
   const [sheetOpen, setSheetOpen] = useState(false);
+  // Measured tab-bar geometry. The tab bar is absolute inside
+  // SafeAreaView, so it reaches the physical screen bottom while the
+  // body (and map/sheet) stops at the safe-area inset. Anchoring the
+  // sheet at a fixed TAB_BAR_H therefore double-counted the home-
+  // indicator inset and left a map strip between sheet and tab bar
+  // (build 10 screenshot, 19 Dec). Measure both edges and anchor the
+  // sheet flush to the tab bar's real top edge on any device.
+  const [tabTopOffset, setTabTopOffset] = useState(TAB_BAR_H);
+  const [routeSheetH, setRouteSheetH] = useState(0);
+  const [cardSheetH, setCardSheetH] = useState(0);
+  const bodyEdgeRef = useRef<number | null>(null);
+  const tabEdgeRef = useRef<number | null>(null);
+  const syncChrome = () => {
+    if (bodyEdgeRef.current === null || tabEdgeRef.current === null) return;
+    const off = Math.max(0, Math.round(bodyEdgeRef.current - tabEdgeRef.current));
+    setTabTopOffset((prev) => (Math.abs(prev - off) > 0.5 ? off : prev));
+  };
   const sheetOpenRef = useRef(false);
   sheetOpenRef.current = sheetOpen;
   // Route sheet handle: tap toggles, drag down collapses, drag up
@@ -2671,6 +2690,16 @@ export default function App() {
           showsBuildings={false}
           customMapStyle={theme === 'dark' ? [...MAP_STYLE_DARK, ...MAP_STYLE_NO_POI] : heroMode ? [...MAP_STYLE_NO_POI, ...MAP_STYLE_HERO_EXTRA] : MAP_STYLE_NO_POI}
           showsMyLocationButton={false}
+          mapPadding={{
+            top: 0, right: 0, left: 0,
+            // Keep Google attribution fully above tab bar + sheet/card,
+            // never underneath the translucent tab bar icons.
+            bottom: (selected || passingPlace)
+              ? tabTopOffset + 12 + cardSheetH + 6
+              : heroMode
+                ? tabTopOffset + 86
+                : tabTopOffset + routeSheetH + 6,
+          }}
           initialRegion={{
             latitude: MAP_AREAS[0].lat, longitude: MAP_AREAS[0].lng,
             latitudeDelta: MAP_AREAS[0].dLat, longitudeDelta: MAP_AREAS[0].dLng,
@@ -2849,7 +2878,7 @@ export default function App() {
               {!!routeMsg && <Text style={styles.heroMsg}>{routeMsg}</Text>}
             </View>
 
-            <View style={styles.heroLower} pointerEvents="box-none">
+            <View style={[styles.heroLower, { bottom: tabTopOffset + 18 }]} pointerEvents="box-none">
               {sourceToggle(true, false)}
 
             </View>
@@ -2914,7 +2943,11 @@ export default function App() {
         )}
 
         {!heroMode && !navigating && (
-          <View style={styles.mapCountFull}>
+          <View style={[styles.mapCountFull, {
+            bottom: (selected || passingPlace)
+              ? tabTopOffset + 12 + cardSheetH + 12
+              : tabTopOffset + routeSheetH + 12,
+          }]}>
             <Text style={styles.mapCountText}>{visibleMapPlaces.length} places</Text>
           </View>
         )}
@@ -2922,13 +2955,21 @@ export default function App() {
         {selected ? (
           <MapSheet
             p={selected} km={kmTo(selected)} passing={false}
+            bottomOffset={tabTopOffset}
+            onHeight={(h) => setCardSheetH((prev) => (Math.abs(prev - h) > 0.5 ? h : prev))}
             onOpen={openDetail} onDismiss={() => setSelectedId(null)} />
         ) : passingPlace ? (
           <MapSheet
             p={passingPlace} km={kmTo(passingPlace)} passing
+            bottomOffset={tabTopOffset}
+            onHeight={(h) => setCardSheetH((prev) => (Math.abs(prev - h) > 0.5 ? h : prev))}
             onOpen={openDetail} onDismiss={() => setDismissedId(passingPlace.id)} />
         ) : heroMode ? null : (
-          <View style={styles.bottomSheet}>
+          <View style={[styles.bottomSheet, { bottom: tabTopOffset }]}
+            onLayout={(e) => {
+              const h = e.nativeEvent.layout.height;
+              setRouteSheetH((prev) => (Math.abs(prev - h) > 0.5 ? h : prev));
+            }}>
             <View {...sheetPan.panHandlers}
               accessibilityRole="button"
               accessibilityLabel={sheetOpen ? 'Collapse route details' : 'Expand route details'}
@@ -3596,8 +3637,15 @@ export default function App() {
       : (
         <SafeAreaView style={styles.root}>
           <StatusBar style={theme === 'dark' ? 'light' : 'dark'} />
-          <View style={styles.body}>{body}</View>
-          <View style={styles.tabBar}>
+          <View style={styles.body} onLayout={(e) => {
+            const l = e.nativeEvent.layout;
+            bodyEdgeRef.current = l.y + l.height;
+            syncChrome();
+          }}>{body}</View>
+          <View style={styles.tabBar} onLayout={(e) => {
+            tabEdgeRef.current = e.nativeEvent.layout.y;
+            syncChrome();
+          }}>
             {TABS.map((t) => {
               const on = tab === t.key;
               const color = on ? C.accent : C.textSub;
@@ -3652,7 +3700,7 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   body: { flex: 1 },
   flex: { flex: 1 },
   pad: { paddingHorizontal: 24 },
-  scrollPad: { paddingBottom: TAB_BAR_H + 52, gap: 0 },
+  scrollPad: { paddingBottom: TAB_BAR_H + 14, gap: 0 },
   sectionGap: { marginTop: 24 },
 
   // Header
@@ -3746,7 +3794,7 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   count: { color: C.textSub, fontSize: 14 },
   countRight: { color: C.textDim, fontSize: 13, flexShrink: 0, marginLeft: 12 },
   empty: { color: C.textSub, fontSize: 15, lineHeight: 22, paddingVertical: 8 },
-  list: { paddingHorizontal: 24, paddingTop: 10, paddingBottom: TAB_BAR_H + 52 },
+  list: { paddingHorizontal: 24, paddingTop: 10, paddingBottom: TAB_BAR_H + 14 },
 
   // Place cards
   card: {
@@ -3913,7 +3961,7 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   heroDetourChipOn: { backgroundColor: C.accent, borderColor: C.accent },
   heroDetourText: { color: C.text, fontSize: 16, fontWeight: '700' },
   heroDetourTextOn: { color: C.onAccent },
-  heroLower: { position: 'absolute', left: 24, right: 24, bottom: TAB_BAR_H + 18 },
+  heroLower: { position: 'absolute', left: 24, right: 24, bottom: 18 },
   heroLinks: { flexDirection: 'row', justifyContent: 'center', gap: 12, marginTop: 14 },
   heroQuickTop: {
     position: 'absolute', top: 66, left: 24, flexDirection: 'row', gap: 8,
@@ -4074,12 +4122,12 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   suggestMain: { color: C.text, fontSize: 16, fontWeight: '600' },
   suggestSub: { color: C.textSub, fontSize: 13, marginTop: 2 },
   mapCountFull: {
-    position: 'absolute', left: 16, bottom: TAB_BAR_H + 170, backgroundColor: C.raised,
+    position: 'absolute', left: 16, bottom: 170, backgroundColor: C.raised,
     borderRadius: 999, paddingVertical: 7, paddingHorizontal: 14,
     borderWidth: StyleSheet.hairlineWidth, borderColor: C.lineStrong,
   },
   bottomSheet: {
-    position: 'absolute', left: 0, right: 0, bottom: TAB_BAR_H, backgroundColor: C.surface,
+    position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: C.surface,
     borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 24,
     paddingTop: 6, paddingBottom: 16,
     borderTopWidth: StyleSheet.hairlineWidth, borderColor: C.lineStrong,
@@ -4157,7 +4205,7 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
     color: C.textSub, fontSize: 11, fontWeight: '700', letterSpacing: 0.4,
     textTransform: 'uppercase', textAlign: 'center',
   },
-  mapBottom: { position: 'absolute', left: 12, right: 12, bottom: TAB_BAR_H + 12, flexDirection: 'row', gap: 10 },
+  mapBottom: { position: 'absolute', left: 12, right: 12, bottom: 12, flexDirection: 'row', gap: 10 },
   mapBtn: { flex: 1, paddingVertical: 9, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   mapZoom: { position: 'absolute', left: 12, top: 12, gap: 8 },
   mapZoomBtn: {
@@ -4172,7 +4220,7 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   },
   mapBtnDarkText: { color: C.text, fontSize: 15, fontWeight: '600' },
   sheet: {
-    position: 'absolute', left: 12, right: 12, bottom: TAB_BAR_H + 12, backgroundColor: C.surface,
+    position: 'absolute', left: 12, right: 12, bottom: 12, backgroundColor: C.surface,
     borderRadius: 20, padding: 12, borderWidth: StyleSheet.hairlineWidth, borderColor: C.lineStrong,
   },
   sheetHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
