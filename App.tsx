@@ -49,6 +49,7 @@ import type { RouteKind, TrafficSegment } from './lib/geo';
 import { deviceLocale, pickNavVoice } from './lib/voice';
 import {
   buildTripActivityState, shouldUpdateActivity, TRIP_ACTIVITY_CONFIG,
+  parsePersistedTrip, reconcileTripActivity,
 } from './lib/liveActivity';
 import type { ActivityUpdateMark } from './lib/liveActivity';
 // Live Activity (Dynamic Island + Lock Screen) native module. Guarded
@@ -287,6 +288,7 @@ const THEME_KEY = 'craveping.theme.v1';
 const RADIUS_KEY = 'craveping.alertRadius.v1';
 const ALERTS_KEY = 'craveping.alerts.v1';
 const ARMED_KEY = 'craveping.armedPlaces.v1';
+const TRIP_KEY = 'craveping.tripActivity.v1';
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'map', label: 'Map' },
@@ -1317,6 +1319,8 @@ export default function App() {
   const lastAutoRerouteRef = useRef(0);
   const arrivedVoiceRef = useRef(false);
   const activityIdRef = useRef<string | null>(null);
+  const navigatingRef = useRef(false);
+  navigatingRef.current = navigating;
   const activityMarkRef = useRef<ActivityUpdateMark | null>(null);
   const activityWarnedRef = useRef(false);
   const [routeLoading, setRouteLoading] = useState(false);
@@ -2252,6 +2256,8 @@ export default function App() {
   }
 
   async function signOut() {
+    stopTripActivity();
+    setNavigating(false);
     mergedForRef.current = null;
     await backendSignOut();
     setAuth(null);
@@ -2445,7 +2451,7 @@ export default function App() {
     if (routeLoading) return;
     if (!ROUTE_PROXY_URL) {
       const msg = 'Routing is not available right now. Please try again in a bit.';
-      if (!opts?.autoReroute) { setRoute(null); setRouteKind(null); setNavigating(false); setRouteError(msg); }
+      if (!opts?.autoReroute) { setRoute(null); setRouteKind(null); setNavigating(false); stopTripActivity(); setRouteError(msg); }
       setRouteMsg(msg);
       return;
     }
@@ -2459,7 +2465,7 @@ export default function App() {
       const msg = locationState === 'denied'
         ? 'Location is off, so CravePing cannot route from where you are. Turn on location in Settings, then try again.'
         : 'Could not get your location yet, so there is no route start. Try again in a moment.';
-      if (!opts?.autoReroute) { setRoute(null); setRouteKind(null); setNavigating(false); setRouteError(msg); }
+      if (!opts?.autoReroute) { setRoute(null); setRouteKind(null); setNavigating(false); stopTripActivity(); setRouteError(msg); }
       setRouteMsg(msg);
       return;
     }
@@ -2509,7 +2515,7 @@ export default function App() {
           ? `Could not find “${data?.stop ?? destination}”. Try adding the area or city.`
           : 'Could not get that route just now. Check your connection and try again.';
         // Auto-reroute failure keeps the previous route on screen.
-        if (!opts?.autoReroute) { setRoute(null); setRouteKind(null); setNavigating(false); setRouteError(msg); }
+        if (!opts?.autoReroute) { setRoute(null); setRouteKind(null); setNavigating(false); stopTripActivity(); setRouteError(msg); }
         setRouteMsg(msg);
         return;
       }
@@ -2541,7 +2547,7 @@ export default function App() {
       }
     } catch {
       const msg = 'Could not get that route just now. Check your connection and try again.';
-      if (!opts?.autoReroute) { setRoute(null); setRouteKind(null); setNavigating(false); setRouteError(msg); }
+      if (!opts?.autoReroute) { setRoute(null); setRouteKind(null); setNavigating(false); stopTripActivity(); setRouteError(msg); }
       setRouteMsg(msg);
     } finally {
       setRouteLoading(false);
@@ -2621,19 +2627,37 @@ export default function App() {
     const id = activityIdRef.current;
     activityIdRef.current = null;
     activityMarkRef.current = null;
-    if (!id || Platform.OS !== 'ios' || !LiveActivity) return;
-    try {
-      LiveActivity.stopActivity(id, finalState ?? buildTripActivityState({
-        destinationName: route?.destination.name ?? 'your destination',
+    AsyncStorage.removeItem(TRIP_KEY).catch(() => {});
+    if (Platform.OS !== 'ios' || !LiveActivity) return;
+    const endState = finalState ?? (route
+      ? buildTripActivityState({
+        destinationName: route.destination.name,
         remainingMinutes: 0, remainingKm: 0, nowMs: Date.now(), arrived: true,
-      }));
-    } catch { /* already ended / disabled: never crash the trip */ }
+      })
+      : {
+        ...buildTripActivityState({
+          destinationName: 'your destination',
+          remainingMinutes: 0, remainingKm: 0, nowMs: Date.now(), arrived: true,
+        }),
+        title: 'Trip ended', subtitle: 'Open CravePing to start a new route',
+      });
+    try {
+      // No id held (orphan from a killed session) or stop failed:
+      // end ALL activities so none outlives the trip (build 19).
+      if (id) LiveActivity.stopActivity(id, endState);
+      else LiveActivity.stopAllActivities?.(endState);
+    } catch {
+      try { LiveActivity.stopAllActivities?.(endState); } catch { /* disabled */ }
+    }
   };
   const startTripActivity = (r: RouteResult, prog: ReturnType<typeof liveProgress>) => {
     if (Platform.OS !== 'ios' || !LiveActivity || activityIdRef.current) return;
     const mins = prog?.remainingMinutes ?? r.durationMinutes;
     const km = prog?.remainingKm ?? r.distanceKm;
     try {
+      // Sweep any orphan from a previous killed session first, so
+      // exactly one trip card exists (build 19).
+      try { LiveActivity.stopAllActivities?.(); } catch { /* none */ }
       const id = LiveActivity.startActivity(
         buildTripActivityState({
           destinationName: r.destination.name,
@@ -2644,6 +2668,10 @@ export default function App() {
       if (id) {
         activityIdRef.current = id;
         activityMarkRef.current = { atMs: Date.now(), remainingMinutes: mins, remainingKm: km };
+        AsyncStorage.setItem(TRIP_KEY, JSON.stringify({
+          activityId: id, destinationName: r.destination.name,
+          startedAtMs: Date.now(), arrivalMs: Date.now() + mins * 60000,
+        })).catch(() => {});
       } else if (!activityWarnedRef.current) {
         activityWarnedRef.current = true;
         setRouteMsg('Lock-screen trip card is off — Settings > CravePing > Live Activities.');
@@ -2715,9 +2743,38 @@ export default function App() {
         nowMs: Date.now(),
       }));
       activityMarkRef.current = { atMs: Date.now(), ...next };
+      AsyncStorage.setItem(TRIP_KEY, JSON.stringify({
+        activityId: activityIdRef.current, destinationName: route.destination.name,
+        startedAtMs: Date.now(), arrivalMs: Date.now() + next.remainingMinutes * 60000,
+      })).catch(() => {});
     } catch { activityIdRef.current = null; }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [coords, route, navigating, arrived]);
+
+  // Build 19: a force-quit app cannot end its Live Activity, so on
+  // every launch and foreground, reconcile. Keep only if this
+  // process is mid-trip; otherwise end all activities (orphan from
+  // a killed session / cold relaunch with no route to restore).
+  // staleDate (4 min, refreshed while navigating) covers the gap
+  // before relaunch: iOS shows Trip ended, not a live countdown.
+  useEffect(() => {
+    const reconcile = async () => {
+      if (Platform.OS !== 'ios' || !LiveActivity) return;
+      const persisted = parsePersistedTrip(
+        await AsyncStorage.getItem(TRIP_KEY).catch(() => null));
+      const decision = reconcileTripActivity({
+        inMemoryNavigating: navigatingRef.current,
+        persisted, nowMs: Date.now(),
+      });
+      if (decision === 'end-all') stopTripActivity();
+    };
+    reconcile();
+    const sub = AppState.addEventListener('change', (st) => {
+      if (st === 'active') reconcile();
+    });
+    return () => sub.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function renderMap() {
     // Map pins are NOT the Explore list: CravePing places = every
