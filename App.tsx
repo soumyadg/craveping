@@ -130,7 +130,8 @@ const DARK_C = {
   mapBg: '#101014',
   grid: '#1c1c22',
   overlay: 'rgba(9,9,11,0.8)',
-  tabBarBg: 'rgba(9,9,11,0.72)',
+  tabBarBg: 'rgba(9,9,11,0.86)',
+  sheetBg: '#0b0b0e',
 };
 type Palette = { [K in keyof typeof DARK_C]: string };
 const LIGHT_C: Palette = {
@@ -155,7 +156,8 @@ const LIGHT_C: Palette = {
   mapBg: '#eef1f4',
   grid: '#dde3e9',
   overlay: 'rgba(9,9,11,0.72)',
-  tabBarBg: 'rgba(250,250,250,0.78)',
+  tabBarBg: 'rgba(250,250,250,0.86)',
+  sheetBg: '#ffffff',
 };
 // Active palette + styles, swapped by the theme toggle (default dark).
 // Components read these at render time; App state change re-renders the tree.
@@ -4127,8 +4129,8 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
     borderWidth: StyleSheet.hairlineWidth, borderColor: C.lineStrong,
   },
   bottomSheet: {
-    position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: C.surface,
-    borderTopLeftRadius: 24, borderTopRightRadius: 24, paddingHorizontal: 24,
+    position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: C.sheetBg,
+    borderTopLeftRadius: 25, borderTopRightRadius: 25, paddingHorizontal: 24,
     paddingTop: 6, paddingBottom: 16,
     borderTopWidth: StyleSheet.hairlineWidth, borderColor: C.lineStrong,
   },
