@@ -416,6 +416,7 @@ async function matchReelCall(body: Record<string, unknown>): Promise<any> {
 export async function matchReel(input: {
   reelUrl: string;
   hint?: string;
+  language?: string;
   // No city bias is ever sent: the reel's own detected city wins, and
   // the last-added place's city must never leak into the next match
   // (build 14: Rome pin -> Sweden reel matched as Rome).
@@ -455,6 +456,10 @@ export async function matchReel(input: {
 // Manual fallback: user types the place name, reel stays attached.
 export async function searchPlaceCandidates(input: {
   query: string;
+  // Detected city of the current reel only (manual fallback bias).
+  // The reel match itself never sends a city.
+  city?: string;
+  language?: string;
   lat?: number;
   lng?: number;
 }): Promise<MatchCandidate[]> {

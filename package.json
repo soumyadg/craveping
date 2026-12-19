@@ -38,7 +38,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "test": "rm -rf .test-build && tsc --ignoreConfig lib/classify.ts lib/geo.ts lib/hours.ts lib/liveActivity.ts lib/placeMeta.ts __tests__/classify.test.ts __tests__/geo.test.ts __tests__/hours.test.ts __tests__/stress.test.ts __tests__/liveActivity.test.ts __tests__/placeMeta.test.ts __tests__/world.test.ts --outDir .test-build --module commonjs --target es2022 --moduleResolution node --ignoreDeprecations 6.0 --esModuleInterop --resolveJsonModule --skipLibCheck --strict --types node && node --test \".test-build/__tests__/*.test.js\""
+    "test": "rm -rf .test-build && tsc --ignoreConfig lib/classify.ts lib/geo.ts lib/hours.ts lib/liveActivity.ts lib/placeMeta.ts lib/voice.ts __tests__/classify.test.ts __tests__/geo.test.ts __tests__/hours.test.ts __tests__/stress.test.ts __tests__/liveActivity.test.ts __tests__/placeMeta.test.ts __tests__/world.test.ts __tests__/voice.test.ts --outDir .test-build --module commonjs --target es2022 --moduleResolution node --ignoreDeprecations 6.0 --esModuleInterop --resolveJsonModule --skipLibCheck --strict --types node && node --test \".test-build/__tests__/*.test.js\""
   },
   "private": true
 }

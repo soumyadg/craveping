@@ -128,9 +128,24 @@ const ADDRESS_CITIES = [
   'Istanbul', 'Dubai', 'Singapore', 'Bangkok', 'Tokyo', 'Osaka',
   'Seoul', 'Sydney', 'Melbourne', 'Copenhagen', 'Oslo', 'Helsinki',
   'Dublin', 'Edinburgh', 'Manchester', 'Cardiff', 'Newport',
+  'San Diego', 'Houston', 'Dallas', 'Austin', 'Denver', 'Portland',
+  'Nashville', 'New Orleans', 'Washington', 'Vancouver', 'Montreal',
+  'Calgary', 'Ottawa', 'Zurich', 'Geneva', 'Brussels', 'Hamburg',
+  'Frankfurt', 'Cologne', 'Stuttgart', 'Dusseldorf', 'Düsseldorf',
+  'Valencia', 'Seville', 'Porto', 'Krakow', 'Kraków', 'Warsaw',
+  'Bucharest', 'Sofia', 'Zagreb', 'Ljubljana', 'Bratislava',
+  'Reykjavik', 'Tallinn', 'Riga', 'Vilnius', 'Auckland', 'Wellington',
+  'Brisbane', 'Perth', 'Adelaide', 'Cape Town', 'Johannesburg',
+  'Nairobi', 'Cairo', 'Marrakech', 'Tel Aviv', 'Doha', 'Riyadh',
+  'Kuala Lumpur', 'Jakarta', 'Manila', 'Hanoi', 'Ho Chi Minh City',
+  'Colombo', 'Dhaka', 'Kathmandu', 'Karachi', 'Lahore', 'Islamabad',
+  'Sao Paulo', 'São Paulo', 'Rio de Janeiro', 'Buenos Aires',
+  'Santiago', 'Lima', 'Bogota', 'Bogotá', 'Mexico City', 'Reykjavík',
 ];
 function cleanAddressSegment(part: string): string {
   return part
+    .replace(/\b[A-Z]{1,2}\d[A-Z\d]?\s+\d[A-Z]{2}\b/g, '') // UK "SW1A 1AA"
+    .replace(/\b[A-Z]\d[A-Z]\s*\d[A-Z]\d\b/g, '') // Canada "M5V 1J1"
     .replace(/^\d{3}\s\d{2}\s+/, '') // Swedish postcode "111 56 Stockholm"
     .replace(/^\d{4,6}\s+/, '') // "75004 Paris"
     .replace(/\s+\d{3}\s\d{2}$/, '')
@@ -149,9 +164,17 @@ export function cityFromAddress(address: string | null | undefined): string | nu
     const hit = ADDRESS_CITIES.find((c) => seg.toLowerCase() === c.toLowerCase());
     if (hit) return normalizeCity(hit);
   }
+  const STATE_SEGMENTS = new Set([
+    'west bengal', 'maharashtra', 'karnataka', 'tamil nadu', 'kerala',
+    'telangana', 'gujarat', 'rajasthan', 'punjab', 'haryana', 'goa',
+    'texas', 'california', 'florida', 'illinois', 'washington state',
+    'ontario', 'quebec', 'québec', 'british columbia', 'alberta',
+    'new south wales', 'victoria', 'queensland', 'western australia',
+  ]);
   for (let i = cleaned.length - 1; i >= 0; i -= 1) {
     const seg = cleaned[i];
     if (!seg || ADDRESS_COUNTRIES.has(seg.toLowerCase())) continue;
+    if (STATE_SEGMENTS.has(seg.toLowerCase()) && i > 0) continue;
     if (/^[A-Z]{2}$/.test(seg)) continue; // US state code
     if (/\d/.test(seg)) continue;
     if (seg.split(' ').length > 4) continue;

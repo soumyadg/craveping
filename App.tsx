@@ -34,12 +34,14 @@ import {
 import type { MatchCandidate, ReelMatchPlace } from './lib/backend';
 import { cityFromAddress, dedupePlaces, mergePlaceReels, normalizeCity, placeDedupeKey, resolvePlaceCity, savedStateFor, NON_FOOD_POKE } from './lib/classify';
 import {
-  acceptGpsFix, displayKm, distKm, nearMePlaces, nearestCity, routeOriginFromGps,
+  acceptGpsFix, allCitiesRegion, displayKm, distKm, nearMePlaces, nearestCity,
+  nearestPins, orderedCities, routeOriginFromGps, shouldRearmGeofences,
   sanitizeTrafficSegments, trafficSegmentPoints,
   routeProgress, isArrived, remainingCoordinates, travelledCoordinates,
   clipTrafficSegments, formatRemainingMinutes, OFF_ROUTE_KM,
 } from './lib/geo';
 import type { TrafficSegment } from './lib/geo';
+import { deviceLocale, pickNavVoice } from './lib/voice';
 import {
   buildTripActivityState, shouldUpdateActivity, TRIP_ACTIVITY_CONFIG,
 } from './lib/liveActivity';
@@ -183,37 +185,20 @@ WebBrowser.maybeCompleteAuthSession();
 
 // Navigation voice: cloud first (Supabase `tts-proxy`, Google
 // en-GB-Chirp3-HD-Aoede, hard-capped under the free monthly allowance
-// so the bill stays zero), device voice as fallback. The device path
-// prefers a premium/enhanced en-GB female voice, then en-US premium,
-// then en-IN premium; compact/eloquence voices are penalised hard —
-// but most phones have no premium voice downloaded, hence cloud first.
+// so the bill stays zero — product voice, unchanged), device voice as
+// fallback. Build 15: the device fallback prefers the phone's own
+// locale first (sv-SE in Stockholm, en-US in LA, en-IN in Kolkata),
+// then en-GB/en-US/en-IN; see lib/voice.ts. Most phones have no
+// premium voice downloaded, hence cloud first.
 const TTS_PROXY_URL = ((
   process.env.EXPO_PUBLIC_CRAVEPING_TTS_PROXY_URL
   ?? (process.env.EXPO_PUBLIC_CRAVEPING_PHOTO_PROXY_URL ?? '').replace(/\/photo-proxy\/?$/, '/tts-proxy')
 ) || 'https://bnqusyqyiwycpgflifwx.supabase.co/functions/v1/tts-proxy').replace(/\/$/, '');
 let navVoiceId: string | undefined;
-let navVoiceLang = 'en-GB';
+let navVoiceLang = deviceLocale();
 const navVoiceReady = Speech.getAvailableVoicesAsync().then((voices) => {
-  const female = ['serena', 'stephanie', 'kate', 'martha', 'samantha', 'ava',
-    'allison', 'susan', 'zoe', 'veena', 'heera', 'priya', 'female'];
-  const score = (v: { identifier: string; name: string; language: string; quality?: string }) => {
-    let n = 0;
-    const lang = (v.language || '').toLowerCase().replace('_', '-');
-    const id = `${v.identifier} ${v.name}`.toLowerCase();
-    if (lang.startsWith('en-gb')) n += 100;
-    else if (lang.startsWith('en-us')) n += 70;
-    else if (lang.startsWith('en-in')) n += 40;
-    else if (lang.startsWith('en')) n += 20;
-    else return -100;
-    if (id.includes('premium')) n += 60;
-    if (v.quality === 'Enhanced') n += 50;
-    if (id.includes('enhanced') || id.includes('network')) n += 40;
-    if (female.some((f) => id.includes(f))) n += 25;
-    if (id.includes('compact') || id.includes('eloquence') || id.includes('default')) n -= 80;
-    return n;
-  };
-  const best = [...voices].sort((a, b) => score(b) - score(a))[0];
-  if (best && score(best) > 0) {
+  const best = pickNavVoice(voices, navVoiceLang);
+  if (best) {
     navVoiceId = best.identifier;
     navVoiceLang = best.language || navVoiceLang;
   }
@@ -320,10 +305,10 @@ const MAP_AREAS = [
 // Curated cities, alphabetical — none is the default. The default
 // Explore city is whichever of these the user's GPS is nearest to.
 const CITIES = ['Bengaluru', 'Delhi', 'Kolkata', 'London', 'Los Angeles', 'Mumbai', 'New York', 'Paris', 'San Francisco', 'Stockholm', 'Toronto'];
-// Labelled map-view fallback ONLY, used when there is no GPS fix at
-// all, and always labelled on screen as such. It is never the user's
-// location, never a route origin, never Near me, never a default city.
-const FALLBACK_MAP = { lat: 22.5726, lng: 88.3639, label: 'Kolkata' };
+// No-GPS map view (build 15): ALL curated cities on screen at once,
+// computed from the data (see WORLD_REGION below), labelled
+// "Location off — showing all cities". No city is the default, the
+// centre, a route origin or Near me. (Build 14 centred Kolkata.)
 // Dynamic city tabs: curated cities above, plus any city a user adds
 // a reel from gets its own tab automatically, even with one place.
 const KNOWN_CITIES = ['New York', 'Kolkata', 'Paris', 'London', 'Toronto', 'Stockholm',
@@ -356,6 +341,7 @@ const CITY_CENTRES: { city: string; lat: number; lng: number }[] = (() => {
     city, lat: a.lat / a.n, lng: a.lng / a.n,
   }));
 })();
+const WORLD_REGION = allCitiesRegion(CITY_CENTRES);
 // Hide Google's own POI/business/transit recommendations and highway
 // shields (the 6 / 16 route markers); keep road names and area (locality)
 // labels so the map still reads like a city map. Shields are label *icons*,
@@ -462,7 +448,7 @@ TaskManager.defineTask(GEOFENCE_TASK, async ({ data, error }: any) => {
       address: (place as any).address ?? null,
       googlePlaceId: (place as any).googlePlaceId ?? null,
     });
-    const st = hoursStatus(h);
+    const st = hoursStatus(h, new Date(), (place as any).lng ?? null);
     if (st && !st.open) return;
   } catch { /* hours unknown: ping anyway */ }
   await Notifications.scheduleNotificationAsync({
@@ -932,7 +918,7 @@ function HoursLine({ p, big = false }: { p: Place; big?: boolean }) {
   const [label, setLabel] = useState<{ open: boolean; label: string } | null>(null);
   useEffect(() => {
     let live = true;
-    fetchHours(p).then((h) => { if (live) setLabel(hoursStatus(h)); });
+    fetchHours(p).then((h) => { if (live) setLabel(hoursStatus(h, new Date(), p.lng)); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.id]);
@@ -1254,6 +1240,9 @@ export default function App() {
   const [pinnedMatchKeys, setPinnedMatchKeys] = useState<string[]>([]);
   const [matchedReelUrl, setMatchedReelUrl] = useState<string | null>(null);
   const [manualMode, setManualMode] = useState(false);
+  // City detected from the CURRENT reel only (manual-search bias).
+  // Cleared with every new share/paste — never carried to the next reel.
+  const [matchCity, setMatchCity] = useState<string | null>(null);
   const [manualQuery, setManualQuery] = useState('');
   const [pinMsg, setPinMsg] = useState('');
   const [emailInput, setEmailInput] = useState('');
@@ -1310,7 +1299,6 @@ export default function App() {
   const suggestTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const suggestSeq = useRef(0);
   const suggestSession = useRef('');
-  const [mapArea, setMapArea] = useState('All Kolkata');
   const mapRef = useRef<MapView | null>(null);
   const [route, setRoute] = useState<RouteResult | null>(null);
   const [arrived, setArrived] = useState(false);
@@ -1334,6 +1322,7 @@ export default function App() {
   // Hero map opens on the user's own location once GPS arrives,
   // wherever in the world that is; never fight panning/routing after.
   const heroCentredRef = useRef(false);
+  const armedCentreRef = useRef<{ lat: number; lng: number } | null>(null);
   const mapTouchedRef = useRef(false);
 
   // Pins sorted nearest-first when location is known.
@@ -1367,6 +1356,13 @@ export default function App() {
   // or nowhere near a curated city = no default city at all.
   const gpsCity = useMemo(() => nearestCity(coords, CITY_CENTRES, 100), [coords]);
   const effectiveCuratedCity = curatedCity ?? gpsCity;
+  // Kolkata area chips are curated-data only. The area filter must
+  // never leak into another city: reset it the moment the visible
+  // city (either source) is not Kolkata (build 15).
+  const visibleCity = source === 'curated' ? effectiveCuratedCity : activeMyCity;
+  useEffect(() => {
+    if (area && visibleCity !== 'Kolkata') setArea(null);
+  }, [area, visibleCity]);
 
   const results = useMemo(() => {
     const words = norm(query).split(/\s+/).filter(Boolean);
@@ -1383,17 +1379,16 @@ export default function App() {
       if (creatorsOnly && !p.creatorsChoice) return false;
       if (hasReel && !p.reel) return false;
       if (openNowOnly) {
-        const st = hoursStatus(hoursById[p.id] ?? null);
+        const st = hoursStatus(hoursById[p.id] ?? null, new Date(), p.lng);
         if (!st?.open) return false;
       }
       const hay = norm([p.name, p.area ?? '', p.type ?? '', ...p.cuisines].join(' '));
       return words.every((w) => hay.includes(w));
     });
     list = dedupePlaces(list);
-    if (coords) {
-      list = [...list].sort((a, b) =>
-        distKm(coords.lat, coords.lng, a.lat, a.lng) - distKm(coords.lat, coords.lng, b.lat, b.lng));
-    }
+    list = [...list].sort((a, b) => (coords
+      ? distKm(coords.lat, coords.lng, a.lat, a.lng) - distKm(coords.lat, coords.lng, b.lat, b.lng)
+      : cityOf(a).localeCompare(cityOf(b)) || a.name.localeCompare(b.name)));
     return list;
   }, [query, cuisine, area, creatorsOnly, hasReel, openNowOnly, hoursById, coords, source, pins, activeMyCity, effectiveCuratedCity, userPlaces]);
 
@@ -1445,6 +1440,7 @@ export default function App() {
       const url = payloads.map((p) => (p.value ? instagramUrlIn(p.value) : null)).find(Boolean) ?? null;
       try { clearSharedPayloads(); } catch { /* already cleared */ }
       setCandidates([]); setMatchPlaces([]); setPinnedMatchKeys([]); setMatchedReelUrl(null); setManualMode(false);
+      setReelHint(''); setManualQuery(''); setMatchCity(null);
       setTab('pins'); setSub({ k: 'share' });
       if (url) {
         setPaste(url); setMatchMsg(''); setPendingSharedUrl(url);
@@ -1562,7 +1558,7 @@ export default function App() {
       const { status: fg } = await Location.requestForegroundPermissionsAsync();
       if (fg !== 'granted') {
         setLocationState('denied');
-        setStatus(`Location off — map is showing ${FALLBACK_MAP.label}. Turn on location for places near you.`);
+        setStatus('Location off — showing all cities. Turn on location for places near you.');
         return null;
       }
       const pos = await Location.getCurrentPositionAsync({});
@@ -1764,9 +1760,9 @@ export default function App() {
       if (pos) here = acceptGpsFix(pos.coords.latitude, pos.coords.longitude);
     }
     if (!here) return -1;
-    const nearest20 = [...PLACES.filter((p) => pinIds.includes(p.id)), ...userPlaces]
-      .sort((a, b) => distKm(here.lat, here.lng, a.lat, a.lng) - distKm(here.lat, here.lng, b.lat, b.lng))
-      .slice(0, 20);
+    armedCentreRef.current = here;
+    const nearest20 = nearestPins(
+      [...PLACES.filter((p) => pinIds.includes(p.id)), ...userPlaces], here, 20);
     if (!nearest20.length) {
       await Location.stopGeofencingAsync(GEOFENCE_TASK).catch(() => {});
       return 0;
@@ -1781,11 +1777,19 @@ export default function App() {
     return nearest20.length;
   }, [coords, alertRadius, userPlaces]);
 
-  // Keep armed geofences in sync with My Pins while alerts are on.
+  // Keep armed geofences in sync with My Pins while alerts are on,
+  // and re-arm the nearest 20 when the user moves to another city
+  // (Stockholm -> LA must not keep Stockholm pins armed).
   useEffect(() => {
     if (alertsOn) armGeofences(pins).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [alertsOn, pins, userPlaces, alertRadius]);
+  useEffect(() => {
+    if (alertsOn && shouldRearmGeofences(armedCentreRef.current, coords)) {
+      armGeofences(pins).catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [alertsOn, coords]);
 
   async function toggleAlerts() {
     try {
@@ -1962,8 +1966,10 @@ export default function App() {
         reelUrl: paste.trim(),
         hint: reelHint.trim() || undefined,
         lat: coords?.lat, lng: coords?.lng,
+        language: deviceLocale(),
       });
       setMatchedReelUrl(r.reelUrl);
+      setMatchCity(r.city);
       if (r.places.length > 1) {
         // Round-up reel: show every listed place, pin one or all.
         setMatchPlaces(r.places);
@@ -1997,10 +2003,14 @@ export default function App() {
     try {
       const found = await searchPlaceCandidates({
         query: manualQuery.trim(),
+        // Bias = this reel's detected city if it has one, else the
+        // user's GPS. Never the last-added place's city.
+        city: matchCity ?? undefined,
         lat: coords?.lat, lng: coords?.lng,
+        language: deviceLocale(),
       });
       setCandidates(found);
-      if (!found.length) setMatchMsg('No places found — try the name plus area, e.g. "Yokocho Park Street".');
+      if (!found.length) setMatchMsg('No places found — try the name plus its area or city.');
     } catch (e: any) {
       setMatchMsg(e?.message ?? 'Search failed. Is match-reel deployed in Supabase?');
     } finally { setMatchBusy(false); }
@@ -2078,7 +2088,7 @@ export default function App() {
         setMatchMsg(`Pinned ${place.name} ✓`);
         return;
       }
-      setPaste(''); setReelHint(''); setCandidates([]); setMatchPlaces([]);
+      setPaste(''); setReelHint(''); setMatchCity(null); setCandidates([]); setMatchPlaces([]);
       setPinnedMatchKeys([]); setManualQuery(''); setManualMode(false);
       setSub({ k: 'pinned', id: place.id });
     } catch (e: any) {
@@ -2246,28 +2256,6 @@ export default function App() {
 
   // ── Tab screens ──
 
-  function goArea(a: typeof MAP_AREAS[number]) {
-    setMapArea(a.label);
-    mapRef.current?.animateToRegion(
-      { latitude: a.lat, longitude: a.lng, latitudeDelta: a.dLat, longitudeDelta: a.dLng },
-      600,
-    );
-  }
-
-  // A city tab the user created by adding a place there: show their
-  // places in that city and centre the map on the first one.
-  function goCity(city: string) {
-    setMyCity(city);
-    setSource('mine');
-    const first = pinnedPlaces.find((p) => cityOf(p) === city);
-    if (first) {
-      mapRef.current?.animateToRegion(
-        { latitude: first.lat, longitude: first.lng, latitudeDelta: 0.08, longitudeDelta: 0.08 },
-        600,
-      );
-    }
-  }
-
   function sourceToggle(compact = false, showCities = true) {
     return (
       <View>
@@ -2350,15 +2338,12 @@ export default function App() {
         ) : (
           <>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.quickScroll} contentContainerStyle={styles.quickRow}>
-              {[...CITIES, ...myCities.filter((c) => !CITIES.includes(c))]
-                .sort((a, b) => {
-                  if (!coords) return a.localeCompare(b);
-                  const ca = CITY_CENTRES.find((x) => x.city === a);
-                  const cb = CITY_CENTRES.find((x) => x.city === b);
-                  const da = ca ? distKm(coords.lat, coords.lng, ca.lat, ca.lng) : Infinity;
-                  const db = cb ? distKm(coords.lat, coords.lng, cb.lat, cb.lng) : Infinity;
-                  return da - db;
-                })
+              {orderedCities(
+                [...CITIES, ...myCities.filter((c) => !CITIES.includes(c))],
+                coords,
+                (c) => CITY_CENTRES.find((x) => x.city === c)
+                  ?? pinnedPlaces.find((pl) => cityOf(pl) === c),
+              )
                 .map((c) => (
                 <Chip key={c} label={c} on={(source === 'curated' ? effectiveCuratedCity : activeMyCity) === c}
                   onPress={() => {
@@ -2437,6 +2422,7 @@ export default function App() {
     setRouteMsg(`Finding route to ${destination}…`);
     const routeBody = JSON.stringify({
       origin,
+      language: deviceLocale(),
       destination,
       stops: stopTexts,
       maxDetourMinutes: 20,
@@ -2720,6 +2706,7 @@ export default function App() {
             body: JSON.stringify({
               action: 'autocomplete', input: q,
               sessionToken: suggestSession.current,
+              language: deviceLocale(),
               ...(origin ? { origin } : {}),
             }),
           });
@@ -2863,7 +2850,8 @@ export default function App() {
         .filter((d) => {
           const h = hoursById[d.id];
           if (!h) return true; // unknown hours: show, HoursLine labels it
-          const st = hoursStatus(h, new Date(Date.now() + (d.extraMinutes + 10) * 60000));
+          const place = PLACES_BY_ID.get(d.id) ?? userPlaces.find((p) => p.id === d.id);
+          const st = hoursStatus(h, new Date(Date.now() + (d.extraMinutes + 10) * 60000), place?.lng);
           return !st || st.open;
         })
         .map((d) => ({ place: PLACES_BY_ID.get(d.id) ?? userPlaces.find((p) => p.id === d.id), extra: d.extraMinutes }))
@@ -2919,11 +2907,7 @@ export default function App() {
                 ? tabTopOffset + 86
                 : tabTopOffset + routeSheetH + 6,
           }}
-          initialRegion={{
-            // Labelled fallback view until GPS arrives (see pill below).
-            latitude: FALLBACK_MAP.lat, longitude: FALLBACK_MAP.lng,
-            latitudeDelta: 0.12, longitudeDelta: 0.12,
-          }}
+          initialRegion={WORLD_REGION}
           onPress={() => { setSelectedId(null); Keyboard.dismiss(); }}
           onPanDrag={() => { mapTouchedRef.current = true; }}
           onRegionChangeComplete={() => { mapRef.current?.getCamera().then((c) => setMapHeading(c.heading ?? 0)).catch(() => undefined); }}
@@ -3113,8 +3097,8 @@ export default function App() {
                   accessibilityLabel="Turn on location">
                   <Text style={styles.locationPillText}>
                     {locationState === 'denied'
-                      ? `Location off — map showing ${FALLBACK_MAP.label}. Tap to turn on location for places near you.`
-                      : `Location unavailable — map showing ${FALLBACK_MAP.label}. Tap to try again.`}
+                      ? 'Location off — showing all cities. Tap to turn on location for places near you.'
+                      : 'Location unavailable — showing all cities. Tap to try again.'}
                   </Text>
                 </Pressable>
               )}
@@ -3760,12 +3744,12 @@ export default function App() {
                 placeholder="instagram.com/reel/... or /share/..."
                 placeholderTextColor={C.textDim}
                 value={paste}
-                onChangeText={(t) => { setPaste(t); setCandidates([]); setMatchPlaces([]); setPinnedMatchKeys([]); setMatchMsg(''); setMatchedReelUrl(null); }}
+                onChangeText={(t) => { setPaste(t); setCandidates([]); setMatchPlaces([]); setPinnedMatchKeys([]); setMatchMsg(''); setMatchedReelUrl(null); setReelHint(''); setManualQuery(''); setMatchCity(null); setManualMode(false); }}
                 autoCapitalize="none"
                 autoCorrect={false}
               />
               {!!paste && (
-                <Pressable hitSlop={8} onPress={() => { setPaste(''); setCandidates([]); setMatchPlaces([]); setPinnedMatchKeys([]); setMatchMsg(''); setMatchedReelUrl(null); }}>
+                <Pressable hitSlop={8} onPress={() => { setPaste(''); setCandidates([]); setMatchPlaces([]); setPinnedMatchKeys([]); setMatchMsg(''); setMatchedReelUrl(null); setReelHint(''); setManualQuery(''); setMatchCity(null); setManualMode(false); }}>
                   <Text style={styles.pasteClear}>Clear</Text>
                 </Pressable>
               )}
@@ -3853,7 +3837,7 @@ export default function App() {
                 <View style={styles.pasteCard}>
                   <TextInput
                     style={styles.pasteInput}
-                    placeholder="Place name + area, e.g. Yokocho Park Street"
+                    placeholder="Place name + area or city"
                     placeholderTextColor={C.textDim}
                     value={manualQuery}
                     onChangeText={setManualQuery}

@@ -22,9 +22,23 @@ const fmtTime = (hour: number, minute: number) => {
   return minute ? `${h12}:${String(minute).padStart(2, '0')} ${ap}` : `${h12} ${ap}`;
 };
 
-// Status at a given moment, in the place's own timezone.
+// Approximate UTC offset from longitude alone (solar time, rounded
+// to the nearest half hour). Only used when Google returns no
+// utcOffsetMinutes: Stockholm lng 18 -> +60, Los Angeles -118 -> -480,
+// Kolkata 88 -> +360 (actual +330). An approximation in the place's
+// own part of the world — never a hardcoded city's offset (build 15:
+// the old `?? 330` judged Stockholm/LA places on Kolkata time).
+export function approxUtcOffsetMinutes(lng: number | null | undefined): number | null {
+  if (typeof lng !== 'number' || !Number.isFinite(lng) || Math.abs(lng) > 180) return null;
+  return Math.max(-720, Math.min(840, Math.round((lng / 15) * 2) * 30));
+}
+
+// Status at a given moment, in the place's own timezone. Pass the
+// place's longitude so a missing Google offset is approximated from
+// where the place is; with neither, only Google's own openNow (for
+// right now) is trusted and the rest is honestly unknown.
 export function hoursStatus(
-  h: PlaceHours | null, at: Date = new Date(),
+  h: PlaceHours | null, at: Date = new Date(), lng?: number | null,
 ): { open: boolean; label: string } | null {
   if (!h) return null;
   if (h.businessStatus && h.businessStatus !== 'OPERATIONAL') {
@@ -38,7 +52,13 @@ export function hoursStatus(
   if (h.periods.length === 1 && h.periods[0].open && !h.periods[0].close) {
     return { open: true, label: 'Open 24 hours' };
   }
-  const offset = h.utcOffsetMinutes ?? 330; // Kolkata default
+  const offset = h.utcOffsetMinutes ?? approxUtcOffsetMinutes(lng);
+  if (offset === null) {
+    const nearNow = Math.abs(at.getTime() - Date.now()) < 15 * 60000;
+    return nearNow && h.openNow !== null
+      ? { open: h.openNow, label: h.openNow ? 'Open now' : 'Closed' }
+      : null;
+  }
   const local = new Date(at.getTime() + offset * 60000);
   const day = local.getUTCDay();
   const mins = local.getUTCHours() * 60 + local.getUTCMinutes();

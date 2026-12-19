@@ -7,9 +7,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  acceptGpsFix, nearMePlaces, nearestCity, routeOriginFromGps,
+  acceptGpsFix, allCitiesRegion, nearMePlaces, nearestCity, nearestPins,
+  orderedCities, routeOriginFromGps, shouldRearmGeofences,
 } from '../lib/geo';
-import { cityFromAddress, resolvePlaceCity } from '../lib/classify';
+import { cityFromAddress, resolvePlaceCity, savedStateFor } from '../lib/classify';
 
 // Real city-centre GPS fixes + one curated place in each city.
 const CITIES = [
@@ -120,11 +121,13 @@ test('copy: no Kolkata-only lines in the app', () => {
 
 test('GPS: no distance-from-a-city discard anywhere in the app', () => {
   const app = read('App.tsx');
-  assert.ok(!/distKm\([^)]*22\.5726/.test(app), 'GPS discarded by distance from Kolkata');
-  // The fallback centre exists exactly once, labelled as map-view only.
-  assert.equal(app.split('22.5726').length - 1, 1);
-  assert.ok(app.includes('FALLBACK_MAP'));
-  assert.ok(app.includes('map showing ${FALLBACK_MAP.label}'));
+  assert.ok(!app.includes('22.5726'), 'Kolkata fallback centre still in app');
+  // Build 15: no-GPS view is all cities, labelled as such.
+  assert.ok(!app.includes('FALLBACK_MAP'));
+  assert.ok(app.includes('WORLD_REGION'));
+  assert.ok(app.includes('Location off — showing all cities'));
+  assert.ok(!app.includes("useState('All Kolkata')"), 'mapArea Kolkata default');
+  assert.ok(!app.includes('mapArea'), 'dead mapArea state');
   // No hardcoded default city in pin saving / matching.
   const backend = read('lib/backend.ts');
   assert.ok(!backend.includes("?? 'Kolkata'"), 'backend defaults city to Kolkata');
@@ -136,10 +139,16 @@ test('backend: route/match proxies have no hardcoded city or region', () => {
   assert.ok(!route.includes('const KOLKATA'), 'route-proxy Kolkata bias');
   assert.ok(!route.includes('includedRegionCodes'), 'route-proxy region restriction');
   assert.ok(!route.includes('regionCode: "in"'), 'route-proxy India region');
-  assert.ok(route.includes('resolveDestination(input, origin)'));
+  assert.ok(route.includes('resolveDestination(input, origin, safeLanguage(body.language))'));
   const match = read('supabase/functions/match-reel/index.ts');
   assert.ok(!match.includes('const KOLKATA'), 'match-reel Kolkata bias');
   assert.ok(!match.includes('?? "Kolkata"'), 'match-reel default city');
+  // Build 15: no body-city carryover, no GPS fallback for a reel city.
+  assert.ok(!match.includes('bodyCity'), 'match-reel body-city carryover');
+  assert.ok(!match.includes('cityBias(detectedCity, userBias)'));
+  assert.ok(match.includes('const bias = detectedCity ? centre : userBias'));
+  assert.ok(!route.includes('languageCode: "en"'), 'route-proxy hardcoded en');
+  assert.ok(!match.includes('regionCode'), 'match-reel region restriction');
 });
 
 test('toggle: CravePing Places first and default, My Places second', () => {
@@ -162,4 +171,138 @@ test('share-sheet guide present (iOS order cannot be forced)', () => {
   assert.ok(app.includes('Pin CravePing in the share sheet'));
   assert.ok(app.includes('Favourites'));
   assert.ok(app.includes('Paste a reel link'));
+});
+
+// ── Build 15 sequence simulation ───────────────────────────────────
+// One user, GPS in Stockholm. Reel 1 Kolkata, reel 2 Stockholm,
+// reel 3 Los Angeles. Each place lands under its own city; nothing
+// (city, hint, bias) carries from one reel to the next.
+test('sequence: GPS Stockholm, reels Kolkata -> Stockholm -> LA', () => {
+  const gps = { lat: 59.3303, lng: 18.0586 };
+  const gpsCity = nearestCity(gps, CENTRES, 100);
+  assert.equal(gpsCity, 'Stockholm'); // Explore default
+  assert.equal(routeOriginFromGps(gps)?.lat, gps.lat); // route origin
+  assert.deepEqual(nearMePlaces(ALL_PLACES, gps, 50).map((x) => x.p.name),
+    ['Vete-Katten, Kungsgatan']); // Near me Stockholm only
+  assert.equal(orderedCities(CENTRES.map((c) => c.city), gps,
+    (c) => CENTRES.find((x) => x.city === c))[0], 'Stockholm'); // chips
+
+  const reels = [
+    { candidateCity: 'Kolkata',
+      address: '24 Park Street, Kolkata, West Bengal 700016, India',
+      placeCity: 'Kolkata', want: 'Kolkata' },
+    { candidateCity: 'Stockholm',
+      address: 'Kungsgatan 8, 111 56 Stockholm, Sweden',
+      placeCity: 'Stockholm', want: 'Stockholm' },
+    { candidateCity: 'Los Angeles',
+      address: '2121 E 7th Pl, Los Angeles, CA 90021, USA',
+      placeCity: 'Los Angeles', want: 'Los Angeles' },
+  ];
+  for (const r of reels) {
+    assert.equal(resolvePlaceCity({ ...r, gpsCity }), r.want);
+    // Even with candidate city missing, the address decides.
+    assert.equal(resolvePlaceCity({
+      candidateCity: null, address: r.address, placeCity: null, gpsCity,
+    }), r.want);
+  }
+  // My Places tabs for the three, GPS-sorted: Stockholm first.
+  assert.deepEqual(
+    orderedCities(['Kolkata', 'Stockholm', 'Los Angeles'], gps,
+      (c) => CENTRES.find((x) => x.city === c)),
+    ['Stockholm', 'Kolkata', 'Los Angeles']);
+});
+
+test('sequence variants: GPS Los Angeles and GPS Paris', () => {
+  const la = { lat: 34.0522, lng: -118.2437 };
+  assert.equal(nearestCity(la, CENTRES, 100), 'Los Angeles');
+  assert.deepEqual(nearMePlaces(ALL_PLACES, la, 50).map((x) => x.p.name), ['Bestia']);
+  assert.equal(orderedCities(CENTRES.map((c) => c.city), la,
+    (c) => CENTRES.find((x) => x.city === c))[0], 'Los Angeles');
+  const paris = { lat: 48.8566, lng: 2.3522 };
+  assert.equal(nearestCity(paris, CENTRES, 100), 'Paris');
+  assert.deepEqual(nearMePlaces(ALL_PLACES, paris, 50).map((x) => x.p.name), ['Chez Janou']);
+  // A Kolkata reel saved from Paris still tabs under Kolkata.
+  assert.equal(resolvePlaceCity({
+    candidateCity: 'Kolkata', address: null, placeCity: null, gpsCity: 'Paris',
+  }), 'Kolkata');
+});
+
+test('match request carries no previous city; hint cleared per reel', () => {
+  const app = read('App.tsx');
+  const runMatch = app.slice(app.indexOf('async function runMatch'),
+    app.indexOf('async function runManualSearch'));
+  assert.ok(!runMatch.includes('city:'), 'runMatch sends a city bias');
+  assert.ok(runMatch.includes('hint: reelHint'));
+  // New share, paste change and clear all reset hint/manual/city.
+  assert.ok(app.split("setReelHint(''); setManualQuery(''); setMatchCity(null)").length - 1 >= 3);
+  const backend = read('lib/backend.ts');
+  const matchReel = backend.slice(backend.indexOf('export async function matchReel'),
+    backend.indexOf('}): Promise<ReelMatchResult>'));
+  assert.ok(!/\bcity\??:/.test(matchReel), 'matchReel input has a city field');
+});
+
+test('no-GPS region shows every curated city, centred on none', () => {
+  const centres = [
+    { lat: 22.57, lng: 88.36 }, { lat: 59.33, lng: 18.07 },
+    { lat: 34.05, lng: -118.24 }, { lat: 48.86, lng: 2.35 },
+    { lat: 51.51, lng: -0.13 }, { lat: 40.71, lng: -74.01 },
+    { lat: 37.77, lng: -122.42 }, { lat: 43.65, lng: -79.38 },
+    { lat: 19.08, lng: 72.88 }, { lat: 28.61, lng: 77.21 },
+    { lat: 12.97, lng: 77.59 },
+  ];
+  const r = allCitiesRegion(centres);
+  const inLng = (lng: number) => {
+    const d = Math.abs(((lng - r.longitude + 540) % 360) - 180);
+    return d <= r.longitudeDelta / 2;
+  };
+  for (const c of centres) {
+    assert.ok(inLng(c.lng), `lng ${c.lng} outside ${JSON.stringify(r)}`);
+    assert.ok(Math.abs(c.lat - r.latitude) <= r.latitudeDelta / 2, `lat ${c.lat}`);
+  }
+  assert.ok(r.longitudeDelta > 100, 'world view, not a city view');
+  assert.deepEqual(allCitiesRegion([]).longitudeDelta, 160);
+});
+
+test('geofence arming follows GPS; re-arm after a city move', () => {
+  const sth = { lat: 59.3303, lng: 18.0586 };
+  const la = { lat: 34.0522, lng: -118.2437 };
+  assert.deepEqual(nearestPins(ALL_PLACES, sth, 2).map((p) => p.name),
+    ['Vete-Katten, Kungsgatan', 'Chez Janou']);
+  assert.equal(nearestPins(ALL_PLACES, la, 1)[0].name, 'Bestia');
+  assert.equal(shouldRearmGeofences(sth, la), true);
+  assert.equal(shouldRearmGeofences(sth, { lat: 59.34, lng: 18.07 }), false);
+  assert.equal(shouldRearmGeofences(null, sth), true);
+  assert.equal(shouldRearmGeofences(sth, null), false);
+});
+
+test('cityFromAddress: UK/Canada postcodes, states, unknown cities', () => {
+  assert.equal(cityFromAddress('10 Downing St, London SW1A 2AA, UK'), 'London');
+  assert.equal(cityFromAddress('100 Queen St W, Toronto, ON M5H 2N2, Canada'), 'Toronto');
+  assert.equal(cityFromAddress('600 Congress Ave, Austin, Texas 78701, USA'), 'Austin');
+  assert.equal(cityFromAddress('Storgatan 1, 753 20 Uppsala, Sverige'), 'Uppsala');
+  assert.equal(cityFromAddress('1 Main St, Springfield, IL 62701, USA'), 'Springfield');
+  assert.equal(cityFromAddress('Kungsgatan 55, 111 22 Stockholm, Sweden'), 'Stockholm');
+});
+
+test('already-saved check is city-independent', () => {
+  const saved = [
+    { name: 'Yokocho', lat: 22.553, lng: 88.353, googlePlaceId: 'g1',
+      reel: 'https://www.instagram.com/reel/AAA/' },
+    { name: 'Bestia', lat: 34.034, lng: -118.229, googlePlaceId: 'g2', reel: null },
+  ];
+  assert.equal(savedStateFor(
+    { name: 'Bestia', lat: 34.034, lng: -118.229, googlePlaceId: 'g2' },
+    saved, 'https://www.instagram.com/reel/BBB/').saved, true);
+  assert.equal(savedStateFor(
+    { name: 'Yokocho', lat: 22.553, lng: 88.353, googlePlaceId: 'g1' },
+    saved, 'https://www.instagram.com/reel/AAA/').sameReel, true);
+  // Same name, different city/coords = a different place.
+  assert.equal(savedStateFor(
+    { name: 'Bestia', lat: 59.33, lng: 18.06, googlePlaceId: 'g9' },
+    saved, null).saved, false);
+});
+
+test('area filter resets outside Kolkata (source guard)', () => {
+  const app = read('App.tsx');
+  assert.ok(app.includes("if (area && visibleCity !== 'Kolkata') setArea(null)"));
 });

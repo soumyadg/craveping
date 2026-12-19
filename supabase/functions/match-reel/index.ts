@@ -1,6 +1,9 @@
 // CravePing reel -> place matching (Supabase Edge Function).
 //
-// POST { reelUrl, hint?, city?, lat?, lng? }
+// POST { reelUrl, hint?, lat?, lng?, language? }  (NO city: build 15
+// removed the body-city fallback — a previous reel's city must never
+// bias the next match. Manual search may send the current reel's
+// detected city.)
 //   -> { reelId, reelUrl, metadataFound, sourceText, queries, city,
 //        places: [{ query, candidate|null }],   // round-up reels
 //        candidates: [{ name, address, lat, lng, googlePlaceId,
@@ -222,11 +225,24 @@ const KNOWN_CITIES = [
   "Gothenburg", "Malmö", "Uppsala", "Reykjavik", "Tallinn", "Riga",
   "Vilnius", "Warsaw", "Kraków", "Zagreb", "Ljubljana", "Bucharest",
   "Birmingham", "Newport", "Cardiff", "Bristol", "Leeds", "Glasgow",
+  "San Diego", "Houston", "Dallas", "Denver", "Portland", "Nashville",
+  "New Orleans", "Vancouver", "Montreal", "Zurich", "Brussels",
+  "Hamburg", "Frankfurt", "Valencia", "Seville", "Porto", "Warsaw",
+  "Bucharest", "Sofia", "Auckland", "Brisbane", "Perth", "Cape Town",
+  "Nairobi", "Cairo", "Marrakech", "Tel Aviv", "Doha", "Kuala Lumpur",
+  "Jakarta", "Manila", "Hanoi", "Colombo", "Dhaka", "Kathmandu",
+  "Karachi", "Lahore", "Buenos Aires", "Santiago", "Lima",
+  "Mexico City", "São Paulo", "Sao Paulo",
 ];
 
 export function detectCity(caption: string): string | null {
   const text = (caption ?? "").replace(/[#@](\S+)/g, "$1");
   if (!text.trim()) return null;
+  // Uppercase abbreviations people actually post ("best food in LA").
+  if (/\b(?:in|to|at)\s+LA\b/.test(text) || /\bLA\s+(?:eats|food|guide|itinerary)\b/.test(text)) {
+    return "Los Angeles";
+  }
+  if (/\bNYC\b/.test(text)) return "New York";
   // Explicit patterns first: "things to do in Rome", "places in Rome",
   // "Rome itinerary", "best food in Rome", "eat in Rome"…
   const cap = String.raw`([A-Z][a-zà-ÿ]+(?:\s+[A-Z][a-zà-ÿ]+){0,2})`;
@@ -237,7 +253,7 @@ export function detectCity(caption: string): string | null {
   ];
   for (const re of patterns) {
     const m = text.match(re);
-    const found = m?.[1] ? normalizeCity(m[1].replace(/\s+(Italy|India|France|Spain|Japan|UK|USA)$/i, "")) : null;
+    const found = m?.[1] ? normalizeCity(m[1].replace(/\s+(Italy|India|France|Spain|Japan|UK|USA|Sweden|Sverige|Canada|Australia|Germany|Netherlands|Portugal|Greece|Turkey|Thailand|Korea|China|Brazil|Mexico|Argentina|Egypt|Morocco|Kenya|UAE|United States|United Kingdom)$/i, "")) : null;
     if (found && KNOWN_CITIES.some((c) => normalizeCity(c) === found)) return found;
   }
   // Known-city scan, earliest mention wins (intro usually names it).
@@ -323,7 +339,9 @@ export function queriesFromCaption(caption: string, hint?: string | null, city?:
   }
   // @mentions are often the restaurant's own handle.
   for (const m of text.matchAll(/@([A-Za-z0-9._]{3,40})/g)) {
-    const handle = m[1].replace(/[._]+/g, " ").replace(/\b(kolkata|calcutta|india|official|food|cafe|restaurant)\b/gi, " ");
+    const cityWords = KNOWN_CITIES.join("|").replace(/\s+/g, "\\s+");
+    const handle = m[1].replace(/[._]+/g, " ")
+      .replace(new RegExp(`\\b(${cityWords}|india|sweden|france|losangeles|newyork|sanfrancisco|official|food|cafe|restaurant)\\b`, "gi"), " ");
     push(handle);
   }
   // Plain-caption prose fallback (before weak first-line/hashtag guesses).
@@ -651,9 +669,17 @@ function cityCountry(components: { longText?: string; types?: string[] }[] | und
   };
 }
 
+// Device language from the app; "en" only when none was sent.
+function safeLanguage(raw: unknown): string {
+  return typeof raw === "string" && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(raw.trim())
+    ? raw.trim()
+    : "en";
+}
+
 async function placesSearch(
   query: string,
   bias: { latitude: number; longitude: number } | null,
+  language = "en",
 ): Promise<Omit<Candidate, "confidence" | "why" | "foodOnly" | "nonFoodReason" | "foodStatus" | "needsOverride">[]> {
   const res = await fetch(`${PLACES_BASE}/places:searchText`, {
     method: "POST",
@@ -665,6 +691,7 @@ async function placesSearch(
     },
     body: JSON.stringify({
       textQuery: query,
+      languageCode: language,
       pageSize: 5,
       ...(bias
         ? { locationBias: { circle: { center: bias, radius: 50000 } } }
@@ -764,11 +791,11 @@ async function candidatesForQueries(
   queries: string[],
   caption: string,
   bias: { latitude: number; longitude: number } | null,
-  opts?: { city?: string | null; centre?: { latitude: number; longitude: number } | null; enforceCity?: boolean },
+  opts?: { city?: string | null; centre?: { latitude: number; longitude: number } | null; enforceCity?: boolean; language?: string },
 ): Promise<Candidate[]> {
   const byId = new Map<string, Candidate>();
   for (let rank = 0; rank < queries.length; rank++) {
-    const results = await placesSearch(queries[rank], bias);
+    const results = await placesSearch(queries[rank], bias, opts?.language);
     results.forEach((c, i) => {
       // Wrong-city rejection: detected caption city is authoritative.
       if (opts?.enforceCity && opts.city &&
@@ -779,7 +806,7 @@ async function candidatesForQueries(
       // it really is the listed place; otherwise it is a wrong match
       // and the name goes to manual search instead.
       if (verdict.foodStatus === "nonfood") {
-        const qTokens = new Set(nameTokens(name));
+        const qTokens = new Set(nameTokens(queries[rank]));
         const overlap = nameTokens(c.name).filter((t) => qTokens.has(t)).length;
         if (!overlap) return;
       } // accountants etc.: never shown
@@ -812,13 +839,19 @@ async function candidatesForQueries(
 // around wherever the user happens to be.
 async function cityBias(
   city: string,
-  fallback: { latitude: number; longitude: number } | null,
+  language = "en",
 ): Promise<{ latitude: number; longitude: number } | null> {
-  const hits = await placesSearch(city, fallback);
+  // No bias point at all while geocoding the city, and only a hit
+  // that really is that city counts. Build 15: the old code biased
+  // this search by the user's GPS and fell back to hits[0] / the GPS
+  // itself, so a Kolkata reel shared from Stockholm could centre
+  // its searches on Stockholm. Unknown centre = no bias; the query
+  // already carries the city name.
+  const hits = await placesSearch(city, null, language);
   const hit = hits.find((h) =>
     normalizeCity(h.city) === city || h.name.toLowerCase() === city.toLowerCase()
-  ) ?? hits[0];
-  return hit ? { latitude: hit.lat, longitude: hit.lng } : fallback;
+  );
+  return hit ? { latitude: hit.lat, longitude: hit.lng } : null;
 }
 
 // Round-up: one Places search per listed name, best candidate each.
@@ -830,11 +863,12 @@ async function matchListPlaces(
   caption: string,
   bias: { latitude: number; longitude: number } | null,
   centre?: { latitude: number; longitude: number } | null,
+  language = "en",
 ): Promise<{ query: string; candidate: Candidate | null }[]> {
   const matched = await Promise.all(names.map(async (name) => {
     const query = !city || name.toLowerCase().includes(city.toLowerCase())
       ? name : `${name} ${city}`;
-    const results = await placesSearch(query, bias);
+    const results = await placesSearch(query, bias, language);
     let best: Candidate | null = null;
     results.forEach((c, i) => {
       if (city && !candidateInCity(c, city, centre ?? bias)) return;
@@ -882,26 +916,32 @@ async function handle(req: Request): Promise<Response> {
   if (!body || typeof body !== "object") return json({ error: "JSON body required" }, 400);
 
   // User GPS bias wherever they are; no GPS = no bias. No default
-  // city: an explicit body city (old builds) is only a weak fallback
-  // when the reel itself names no city.
+  // city and NO body city for reel matching (build 15): the reel's
+  // own detected city is the only city that may bias its match, so
+  // reel 1 Kolkata -> reel 2 Stockholm -> reel 3 LA never carries
+  // over. Manual search alone may carry the current reel's detected
+  // city (sent explicitly by the app for that search only).
   const userBias = typeof body.lat === "number" && typeof body.lng === "number"
     && Math.abs(body.lat) <= 90 && Math.abs(body.lng) <= 180
     ? { latitude: body.lat, longitude: body.lng }
     : null;
-  const bodyCity = typeof body.city === "string" && body.city.trim()
-    ? normalizeCity(body.city.trim())
-    : null;
+  const language = safeLanguage(body.language);
 
   // Manual fallback search (user typed the place name themselves).
   if (body.action === "search") {
     const query = typeof body.query === "string" ? body.query.trim() : "";
     if (query.length < 2) return json({ error: "Type a place name to search." }, 400);
+    const manualCity = typeof body.city === "string" && body.city.trim()
+      ? normalizeCity(body.city.trim())
+      : null;
+    const centre = manualCity ? await cityBias(manualCity, language) : null;
     const candidates = await candidatesForQueries(
-      [!bodyCity || query.toLowerCase().includes(bodyCity.toLowerCase())
+      [!manualCity || query.toLowerCase().includes(manualCity.toLowerCase())
         ? query
-        : `${query} ${bodyCity}`],
+        : `${query} ${manualCity}`],
       query,
-      userBias,
+      centre ?? (manualCity ? null : userBias),
+      { city: manualCity, centre, enforceCity: !!manualCity, language },
     );
     return json({ candidates });
   }
@@ -923,10 +963,11 @@ async function handle(req: Request): Promise<Response> {
   // A pasted comment in the hint field counts as extra caption text:
   // places are often only named in comments, which we cannot fetch.
   const detectedCity = detectCity(caption) ?? (hint ? detectCity(hint) : null);
-  const city = detectedCity ?? bodyCity;
-  // Never bias by user GPS when the caption city differs.
-  const centre = detectedCity ? await cityBias(detectedCity, userBias) : null;
-  const bias = centre ?? userBias;
+  const city = detectedCity;
+  // Never bias by user GPS when the reel names a city: centre on
+  // that city, or no bias at all if it cannot be geocoded.
+  const centre = detectedCity ? await cityBias(detectedCity, language) : null;
+  const bias = detectedCity ? centre : userBias;
 
   // Round-up reel: match every listed place.
   const captionList = extractListPlaces(caption);
@@ -934,7 +975,7 @@ async function handle(req: Request): Promise<Response> {
     ? captionList
     : extractListPlaces(hint);
   if (listNames.length >= 2) {
-    const places = await matchListPlaces(listNames, city, caption, bias, centre);
+    const places = await matchListPlaces(listNames, city, caption, bias, centre, language);
     return json({
       reelId,
       reelUrl,
@@ -954,7 +995,7 @@ async function handle(req: Request): Promise<Response> {
   );
   const candidates = queries.length
     ? await candidatesForQueries(queries, hint ? `${caption}\n${hint}` : caption, bias,
-        { city, centre, enforceCity: !!detectedCity })
+        { city, centre, enforceCity: !!detectedCity, language })
     : [];
 
   return json({

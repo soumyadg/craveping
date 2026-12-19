@@ -141,10 +141,16 @@ test('malformed inputs: no throws', () => {
   const huge = 'biryani '.repeat(50000);
   assert.deepEqual(classifyFood({ name: huge }), ['Mughlai']);
   assert.equal(foodOnlyVerdict({ name: 'Cafe', caption: 'saree '.repeat(50000) }).food, true);
+  // No offset + no longitude = unknown (build 15, was Kolkata time);
+  // with a longitude the malformed period reads Closed, no throw.
+  assert.equal(hoursStatus({
+    openNow: null, weekdayDescriptions: [], periods: [{}] as any,
+    utcOffsetMinutes: null, businessStatus: null,
+  }), null);
   assert.deepEqual(hoursStatus({
     openNow: null, weekdayDescriptions: [], periods: [{}] as any,
     utcOffsetMinutes: null, businessStatus: null,
-  }), { open: false, label: 'Closed' });
+  }, new Date(), 18.06), { open: false, label: 'Closed' });
 });
 
 import { routeProgress } from '../lib/geo';

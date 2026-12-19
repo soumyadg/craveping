@@ -328,3 +328,79 @@ export function formatRemainingMinutes(minutes: number): string {
   const r = m % 60;
   return r ? `${h} h ${r} min` : `${h} h`;
 }
+
+// ── Universal defaults (build 15) ──────────────────────────────────
+// No-GPS map view: every curated city on screen at once, computed
+// from the city centres themselves (antimeridian-aware smallest
+// covering arc: Kolkata +88 to San Francisco -122 is a 210-degree
+// span, centred on the Atlantic). No city
+// is the centre or the default; the view is labelled
+// "Location off — showing all cities".
+export type MapRegion = {
+  latitude: number; longitude: number;
+  latitudeDelta: number; longitudeDelta: number;
+};
+export function allCitiesRegion(points: LatLng[]): MapRegion {
+  const pts = (points ?? []).filter((p) => acceptGpsFix(p?.lat, p?.lng));
+  if (!pts.length) {
+    return { latitude: 20, longitude: 0, latitudeDelta: 100, longitudeDelta: 160 };
+  }
+  const lats = pts.map((p) => p.lat);
+  const latMin = Math.min(...lats); const latMax = Math.max(...lats);
+  const lngs = [...new Set(pts.map((p) => ((p.lng + 540) % 360) - 180))].sort((a, b) => a - b);
+  // Largest empty longitude gap; the view covers everything else.
+  let gapStart = lngs[lngs.length - 1]; let gapSize = -1;
+  for (let i = 0; i < lngs.length; i += 1) {
+    const next = lngs[(i + 1) % lngs.length] + (i === lngs.length - 1 ? 360 : 0);
+    if (next - lngs[i] > gapSize) { gapSize = next - lngs[i]; gapStart = lngs[i]; }
+  }
+  const span = 360 - gapSize;
+  const centreLng = ((gapStart + gapSize + span / 2 + 540) % 360) - 180;
+  return {
+    latitude: Math.max(-60, Math.min(75, (latMin + latMax) / 2)),
+    longitude: centreLng,
+    latitudeDelta: Math.min(120, Math.max(20, (latMax - latMin) * 1.5 + 10)),
+    longitudeDelta: Math.min(300, Math.max(30, span * 1.15 + 10)),
+  };
+}
+
+// City chips/tabs ordered by distance from the user's GPS (nearest
+// city first, wherever they are); alphabetical with no GPS. A city
+// with no known centre sorts after centred ones, never as distance 0.
+export function orderedCities(
+  cities: string[],
+  coords: LatLng | null | undefined,
+  centreOf: (city: string) => LatLng | null | undefined,
+): string[] {
+  const list = [...new Set(cities)];
+  if (!coords || !acceptGpsFix(coords.lat, coords.lng)) {
+    return list.sort((a, b) => a.localeCompare(b));
+  }
+  const km = (city: string) => {
+    const c = centreOf(city);
+    return c && acceptGpsFix(c.lat, c.lng)
+      ? distKm(coords.lat, coords.lng, c.lat, c.lng) : Infinity;
+  };
+  return list.sort((a, b) => (km(a) - km(b)) || a.localeCompare(b));
+}
+
+// Geofence arming: the N pins nearest the user's real GPS, any city.
+// (nearMePlaces with no radius cap, nearest first.)
+export function nearestPins<T extends LatLng>(
+  pool: T[], coords: LatLng, n = 20,
+): T[] {
+  return nearMePlaces(pool, coords, Infinity).slice(0, n).map((x) => x.p);
+}
+
+// Re-arm geofences when the user has moved far from where the armed
+// set was chosen (fly Stockholm -> LA and the armed 20 must follow,
+// not stay Stockholm pins). No previous centre = arm now.
+export function shouldRearmGeofences(
+  armedCentre: LatLng | null | undefined,
+  coords: LatLng | null | undefined,
+  moveKm = 25,
+): boolean {
+  if (!coords || !acceptGpsFix(coords.lat, coords.lng)) return false;
+  if (!armedCentre || !acceptGpsFix(armedCentre.lat, armedCentre.lng)) return true;
+  return distKm(armedCentre.lat, armedCentre.lng, coords.lat, coords.lng) > moveKm;
+}

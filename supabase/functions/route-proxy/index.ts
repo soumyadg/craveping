@@ -52,6 +52,15 @@ const ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes";
 // (their real GPS, any city on Earth), never to a default city.
 const SEARCH_BIAS_RADIUS_M = 50_000;
 
+// Device language from the app (build 15: was hardcoded "en", which
+// anglicised Stockholm/LA suggestions). Sanitised BCP-47-ish, "en"
+// only as the no-language fallback. No regionCode anywhere, ever.
+function safeLanguage(raw: unknown): string {
+  return typeof raw === "string" && /^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(raw.trim())
+    ? raw.trim()
+    : "en";
+}
+
 const MAX_PLACES = 250;
 const MAX_DETOUR_CAP_MIN = 20;
 const NEAR_ROUTE_M = 2_500;
@@ -180,6 +189,7 @@ function decodePolyline(
 async function resolveDestination(
   text: string,
   origin: LatLng,
+  language = "en",
 ): Promise<{ name: string; lat: number; lng: number } | null> {
   const res = await fetch(`${PLACES_BASE}/places:searchText`, {
     method: "POST",
@@ -190,6 +200,7 @@ async function resolveDestination(
     },
     body: JSON.stringify({
       textQuery: text,
+      languageCode: language,
       pageSize: 1,
       locationBias: {
         circle: {
@@ -261,6 +272,7 @@ async function computeRoute(
   stops: LatLng[],
   viaInsert?: { point: LatLng; index: number },
   withPolyline = false,
+  language = "en",
 ): Promise<RouteInfo | null> {
   const waypoint = (p: LatLng) => ({
     location: { latLng: { latitude: p.lat, longitude: p.lng } },
@@ -288,7 +300,7 @@ async function computeRoute(
       // Traffic colours on the route polyline only (base route call).
       ...(withPolyline ? { extraComputations: ["TRAFFIC_ON_POLYLINE"] } : {}),
       computeAlternativeRoutes: false,
-      languageCode: "en",
+      languageCode: language,
       units: "METRIC",
     }),
   });
@@ -331,6 +343,7 @@ async function autocomplete(
   input: string,
   sessionToken: unknown,
   origin: LatLng | null,
+  language = "en",
 ): Promise<{ main: string; secondary: string; text: string }[]> {
   const token = typeof sessionToken === "string" &&
       /^[A-Za-z0-9_-]{1,36}$/.test(sessionToken)
@@ -350,7 +363,7 @@ async function autocomplete(
     body: JSON.stringify({
       input,
       ...(token ? { sessionToken: token } : {}),
-      languageCode: "en",
+      languageCode: language,
       ...(origin
         ? {
           locationBias: {
@@ -412,6 +425,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
   const body = await req.json().catch(() => null) as {
     action?: unknown;
+    language?: unknown;
     input?: unknown;
     sessionToken?: unknown;
     origin?: { lat?: unknown; lng?: unknown };
@@ -433,7 +447,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const bias = validLatLng(body.origin?.lat, body.origin?.lng)
       ? { lat: body.origin?.lat as number, lng: body.origin?.lng as number }
       : null;
-    return json({ suggestions: await autocomplete(input, body.sessionToken, bias) });
+    return json({ suggestions: await autocomplete(input, body.sessionToken, bias, safeLanguage(body.language)) });
   }
 
   if (rateLimited(req)) {
@@ -491,7 +505,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const stops: { name: string; lat: number; lng: number }[] = [];
   for (const input of stopInputs) {
     if (typeof input !== "string") { stops.push(input); continue; }
-    const stop = await resolveDestination(input, origin);
+    const stop = await resolveDestination(input, origin, safeLanguage(body.language));
     if (!stop) {
       return json({ error: "destination_not_found", stop: input }, 404);
     }
@@ -499,7 +513,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
   const destination = stops[stops.length - 1];
 
-  const base = await computeRoute(origin, stops, undefined, true);
+  const base = await computeRoute(origin, stops, undefined, true, safeLanguage(body.language));
   if (!base || base.coordinates.length < 2) {
     return json({ error: "route_failed" }, 502);
   }
@@ -524,7 +538,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     near.map(async ({ c }) => {
       // Try the food place on each leg; keep the cheapest insertion.
       const tries = await Promise.all(
-        stops.map((_, index) => computeRoute(origin, stops, { point: c, index })),
+        stops.map((_, index) => computeRoute(origin, stops, { point: c, index }, false, safeLanguage(body.language))),
       );
       const best = tries.filter((t): t is RouteInfo => t !== null)
         .sort((a, b) => a.durationMinutes - b.durationMinutes)[0];
