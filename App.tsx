@@ -1104,6 +1104,7 @@ function Splash({ onDone }: { onDone: () => void }) {
             allowsPictureInPicture={false}
           />
         )}
+        <Text style={styles.splashPowered}>Powered by Axiomar Capital</Text>
         <Text style={styles.splashSkip}>Tap to skip</Text>
       </Pressable>
     </Animated.View>
@@ -1146,6 +1147,7 @@ function Intro({ onStart, theme }: { onStart: () => void; theme: ThemeName }) {
             <Text style={styles.btnLightText}>Get started</Text>
           </Pressable>
           <Text style={styles.introNote}>Stockholm, Paris, Los Angeles, Kolkata and more live</Text>
+          <Text style={styles.introNote}>Powered by Axiomar Capital</Text>
         </View>
       </View>
     </SafeAreaView>
@@ -3521,6 +3523,16 @@ export default function App() {
             />
             <Row title="Terms & Privacy" sub="craveping.com/privacy" chevron onPress={() => Linking.openURL('https://craveping.com/privacy')} />
           </View>
+          <Pressable
+            style={styles.poweredBy}
+            accessibilityRole="link"
+            accessibilityLabel="Powered by Axiomar Capital"
+            onPress={() => Linking.openURL('https://AxiomarCapital.com')}
+          >
+            <Text style={styles.poweredByText}>
+              Powered by <Text style={styles.poweredByLink}>Axiomar Capital</Text>
+            </Text>
+          </Pressable>
           <ShareSheetGuide />
           <Pressable style={styles.signOut} onPress={signOut}>
             <Text style={styles.signOutText}>Sign out</Text>
@@ -4836,6 +4848,9 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
     alignItems: 'center', marginTop: 22, paddingVertical: 16, borderRadius: 999,
     borderWidth: StyleSheet.hairlineWidth, borderColor: C.lineStrong,
   },
+  poweredBy: { alignItems: 'center', marginTop: 18, paddingVertical: 6 },
+  poweredByText: { color: C.textSub, fontSize: 13 },
+  poweredByLink: { color: C.accent, fontWeight: '700', textDecorationLine: 'underline' },
   signOutText: { color: C.accent, fontSize: 15, fontWeight: '600' },
   deleteAccountText: { color: '#e63b2e', fontSize: 15, fontWeight: '600' },
 
@@ -4894,6 +4909,9 @@ const makeStyles = (C: Palette) => StyleSheet.create(scaleStyles({
   splashVideo: { flex: 1, width: '100%', height: '100%' },
   splashFallback: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 18, paddingHorizontal: 32 },
   splashTag: { color: '#a1a1aa', fontSize: 16, marginTop: 8, textAlign: 'center' },
+  splashPowered: {
+    position: 'absolute', bottom: 62, alignSelf: 'center', color: 'rgba(255,255,255,0.7)', fontSize: 13, fontWeight: '600', letterSpacing: 0.4,
+  },
   splashSkip: {
     position: 'absolute', bottom: 36, alignSelf: 'center', color: 'rgba(255,255,255,0.55)', fontSize: 13,
   },

@@ -1,0 +1,9 @@
+{
+  "name": "craveping-ocr",
+  "version": "1.0.0",
+  "description": "On-device OCR (Apple Vision) for user-shared screenshots. Image never leaves the phone.",
+  "main": "src/index.ts",
+  "license": "MIT",
+  "author": "CravePing",
+  "homepage": "https://craveping.com"
+}
